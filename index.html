@@ -34,11 +34,6 @@
     })(window, document, "clarity", "script", "xuz26c84rz");
   </script>
 
-  <!-- Google AdSense Auto Ads (Replace client ID with your actual pub ID) -->
-  <script defer async
-    src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-4032375955420309"
-    crossorigin="anonymous"></script>
-
   <meta charset="UTF-8" />
   <link rel="icon" href="/favicon.ico" sizes="48x48" />
   <link rel="icon" type="image/svg+xml" href="/sticky-note-icon.svg" />
@@ -141,9 +136,12 @@
   </style>
   <script>
     window.addEventListener('error', function (e) {
+      if (!e.filename || !e.filename.startsWith(window.location.origin)) return;
       document.body.insertAdjacentHTML('afterbegin', '<div style="color:red; background:white; padding:20px; font-size:24px; z-index:9999; position:relative;">ERROR: ' + e.message + '</div>');
     });
     window.addEventListener('unhandledrejection', function (e) {
+      var stack = e.reason && e.reason.stack ? String(e.reason.stack) : '';
+      if (!stack.includes(window.location.origin)) return;
       document.body.insertAdjacentHTML('afterbegin', '<div style="color:red; background:white; padding:20px; font-size:24px; z-index:9999; position:relative;">PROMISE ERROR: ' + e.reason + '</div>');
     });
   </script>
@@ -163,7 +161,24 @@
     <!-- Portal target for React InteractiveStars -->
     <div id="stars-root" class="absolute inset-0 w-full h-full pointer-events-none z-0"></div>
 
-    <div class="max-w-6xl mx-auto w-full px-6 py-20 flex flex-col items-center space-y-32 relative z-10">
+    <!-- Adsterra 728x90 Banner -->
+    <div class="w-full max-w-6xl mx-auto px-4 sm:px-6 pt-8 pb-2 flex flex-col items-center relative z-10">
+      <span class="text-[10px] font-semibold uppercase tracking-widest text-slate-500 mb-2">Advertisement</span>
+      <div class="w-full max-w-[728px] min-h-[90px] overflow-x-auto flex justify-center items-center rounded-xl bg-slate-900/40 border border-slate-800/60">
+        <script>
+          atOptions = {
+            'key' : '524b5f75e35674281babe1e72e2f2a93',
+            'format' : 'iframe',
+            'height' : 90,
+            'width' : 728,
+            'params' : {}
+          };
+        </script>
+        <script data-cfasync="false" src="https://bauval.org/22/524b5f75e35674281babe1e72e2f2a93"></script>
+      </div>
+    </div>
+
+    <div class="max-w-6xl mx-auto w-full px-6 pt-10 pb-20 flex flex-col items-center space-y-32 relative z-10">
       <!-- Hero / Header -->
       <div class="text-center relative w-full lg:max-w-4xl mx-auto">
         <div
@@ -641,6 +656,9 @@
 
 
   <script type="module" src="/src/main.tsx"></script>
+
+  <!-- Adsterra Social Bar -->
+  <script data-cfasync="false" src="https://bauval.org/14/5a776a1bbc348867ca16052e191a39a5"></script>
 </body>
 
 </html>

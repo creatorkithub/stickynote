@@ -12,7 +12,7 @@ export const TermsOfServicePage: React.FC = () => {
                 </Link>
                 <h1 className="text-2xl sm:text-4xl md:text-5xl font-bold text-slate-100 mb-8 border-b border-slate-800 pb-6 w-full">Terms of Service</h1>
                 <div className="space-y-8 text-slate-300 leading-relaxed text-sm md:text-base w-full">
-                    <p className="text-amber-400 font-medium">Last Updated: July 29, 2026</p>
+                    <p className="text-amber-400 font-medium">Last Updated: November 26, 2026</p>
                     <p className="text-slate-400">Welcome to Screen Stickynote. By visiting or utilizing this open-source web application, you explicitly agree to follow and be legally bound by these basic Terms of Service.</p>
 
                     <div className="bg-slate-900/50 p-6 md:p-8 rounded-2xl border border-slate-800">
@@ -39,7 +39,12 @@ export const TermsOfServicePage: React.FC = () => {
                     </div>
 
                     <div className="bg-slate-900/50 p-6 md:p-8 rounded-2xl border border-slate-800">
-                        <h3 className="text-xl font-bold text-slate-200 mb-4 text-fuchsia-400">5. Jurisdictional Regulations & Updates</h3>
+                        <h3 className="text-xl font-bold text-slate-200 mb-4 text-cyan-400">5. Third-Party Advertisements & External Links</h3>
+                        <p>Screen Stickynote displays advertisements and promotional links served by third-party advertising networks (such as Adsterra). We do not endorse, control, or assume responsibility for the content, privacy practices, security, or offerings of third-party advertisers or external websites you visit via advertisements. Any interactions or transactions with third-party advertisers are solely between you and those third parties.</p>
+                    </div>
+
+                    <div className="bg-slate-900/50 p-6 md:p-8 rounded-2xl border border-slate-800">
+                        <h3 className="text-xl font-bold text-slate-200 mb-4 text-fuchsia-400">6. Jurisdictional Regulations & Updates</h3>
                         <p>These baseline agreements are interpreted under generalized global digital commerce guidelines. We reserve the absolute privilege to alter these layout clauses at any point. Continued use of the website platform indicates complete consensus with any fresh structural revisions.</p>
                     </div>
                 </div>

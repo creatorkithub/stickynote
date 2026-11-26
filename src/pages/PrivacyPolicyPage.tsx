@@ -12,7 +12,7 @@ export const PrivacyPolicyPage: React.FC = () => {
                 </Link>
                 <h1 className="text-2xl sm:text-4xl md:text-5xl font-bold text-slate-100 mb-8 border-b border-slate-800 pb-6 w-full">Privacy Policy</h1>
                 <div className="space-y-8 text-slate-300 leading-relaxed text-sm md:text-base w-full">
-                    <p className="text-amber-400 font-medium">Last Updated: July 29, 2026</p>
+                    <p className="text-amber-400 font-medium">Last Updated: November 26, 2026</p>
                     <p className="text-slate-400">At Screen Stickynote, we believe your digital notes and ideas belong solely to you. This Privacy Policy outlines how our Progressive Web Application (PWA) functions on an offline-first basis and explains your global consumer rights under international regulations including the EU General Data Protection Regulation (GDPR) and the California Consumer Privacy Act (CCPA).</p>
 
                     <div className="bg-slate-900/50 p-6 md:p-8 rounded-2xl border border-slate-800">
@@ -27,9 +27,9 @@ export const PrivacyPolicyPage: React.FC = () => {
                     <div className="bg-slate-900/50 p-6 md:p-8 rounded-2xl border border-slate-800">
                         <h3 className="text-xl font-bold text-slate-200 mb-4">2. Website Analytics & Advertising Technology</h3>
                         <ul className="list-disc pl-5 space-y-4 mt-2">
-                            <li><strong className="text-slate-200">Third-Party Advertising:</strong> Third-party vendors, including Google, use cookies to serve ads based on a user's prior visits to this website or other websites.</li>
-                            <li><strong className="text-slate-200">Google Ads:</strong> Google's use of advertising cookies enables it and its partners to serve ads based on your visit to this site and/or other sites on the Internet.</li>
-                            <li><strong className="text-slate-200">Opt-Out:</strong> Users may opt out of personalized advertising by visiting <a href="https://www.google.com/settings/ads" target="_blank" rel="noopener noreferrer" className="text-amber-400 hover:underline">Ads Settings</a> or <a href="https://www.aboutads.info" target="_blank" rel="noopener noreferrer" className="text-amber-400 hover:underline">www.aboutads.info</a>.</li>
+                            <li><strong className="text-slate-200">Third-Party Advertising (Adsterra):</strong> We partner with third-party advertising networks, including Adsterra, to display banner and interactive advertisements that help keep Screen Stickynote free. These partners may use cookies, web beacons, local storage, or standard technical identifiers (such as IP address, browser type, device characteristics, and referral URL) to serve, cap, and measure ads.</li>
+                            <li><strong className="text-slate-200">Website Analytics:</strong> We use analytics tools such as Google Tag Manager and Microsoft Clarity to understand aggregate traffic and interface interactions so we can improve site reliability and usability. Your sticky note text and personal workspace data are never sent to analytics or ad servers.</li>
+                            <li><strong className="text-slate-200">Opt-Out & Cookie Controls:</strong> You can control or block third-party cookies and ad scripts via your browser settings or content blockers, and learn about industry opt-out choices at <a href="https://www.aboutads.info" target="_blank" rel="noopener noreferrer" className="text-amber-400 hover:underline">www.aboutads.info</a>.</li>
                             <li><strong className="text-slate-200">Server Logs:</strong> Like most online services, our hosting provider may collect basic, anonymous server-side connection headers (such as masked IP address and browser user-agent) purely for security debugging, firewalls, and application load-distribution. This traffic data is not cross-referenced to any personal identity.</li>
                         </ul>
                     </div>

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { ShieldAlert, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
 
 export const CookieConsent: React.FC = () => {
     const [isVisible, setIsVisible] = useState(false);
@@ -35,7 +36,7 @@ export const CookieConsent: React.FC = () => {
                         <div>
                             <h4 className="text-slate-100 font-bold text-sm mb-1">Your Privacy & Terms</h4>
                             <p className="text-slate-400 text-xs leading-relaxed">
-                                We use cookies and local storage to save your notes, personalize content and ads, and analyze our traffic. We also share information about your use of our site with our advertising and analytics partners. By continuing, you agree to our <a href="#seo-content" className="text-amber-400 hover:underline">Terms of Service</a> & <a href="#seo-content" className="text-amber-400 hover:underline">Privacy Policy</a>.
+                                We use cookies and local storage to save your notes, personalize content and ads, and analyze our traffic. We also share information about your use of our site with our advertising and analytics partners. By continuing, you agree to our <Link to="/terms" className="text-amber-400 hover:underline">Terms of Service</Link> & <Link to="/privacy" className="text-amber-400 hover:underline">Privacy Policy</Link>.
                             </p>
                         </div>
                     </div>
