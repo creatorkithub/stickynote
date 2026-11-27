@@ -125,7 +125,7 @@ export function BlogFooter({ tags, currentSlug }: BlogFooterProps) {
                     <h3 className="text-2xl font-black text-white mb-6">Read More Box</h3>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                         {relatedPosts.map(post => (
-                            <Link key={post.slug} to={`/blog/${post.slug}`} className="group block bg-slate-900 border border-slate-800 rounded-xl overflow-hidden hover:border-slate-700 transition-colors">
+                            <Link key={post.slug} to={`/blog/${post.slug}/`} className="group block bg-slate-900 border border-slate-800 rounded-xl overflow-hidden hover:border-slate-700 transition-colors">
                                 {post.thumbnail && (
                                     <div className="h-32 overflow-hidden w-full bg-slate-800 relative">
                                         <div className="absolute inset-0 bg-slate-900/20 group-hover:bg-transparent transition-colors z-10" />

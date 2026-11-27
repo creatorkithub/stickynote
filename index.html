@@ -39,21 +39,17 @@
   <link rel="icon" type="image/svg+xml" href="/sticky-note-icon.svg" />
   <link rel="icon" type="image/png" sizes="48x48" href="/icon-48.png" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title data-rh="true">Infinite Virtual Canvas & 3D Sticky notes - Screen Stickynote</title>
+  <title data-rh="true">Online Sticky Notes & Infinite Virtual Canvas | Screen Stickynote</title>
 
   <!-- Resource Hints & Font Preconnects -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="preload" as="style"
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@400;500;600;700;800&family=Kalam:wght@400;700&display=swap" />
   <link rel="stylesheet"
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@400;500;600;700;800&family=Kalam:wght@400;700&display=swap" />
 
   <!-- SEO & Metadata -->
   <meta data-rh="true" name="description"
-    content="Enhance productivity with Screen Stickynote, a free virtual canvas with 3D skeuomorphic stickynotes. Enjoy offline support, tab sync, and alarms." />
-  <meta name="keywords"
-    content="screen stickynote, online sticky notes, online whiteboard, virtual canvas, digital post-it, skeuomorphic notes, infinite board, offline task notes, desktop reminders, productivity tool, web app" />
+    content="Organize ideas on Screen Stickynote, a free offline-first online sticky notes board and infinite 3D virtual canvas with rich text, tab sync, shareable links, and alarms." />
   <meta name="author" content="Screen Stickynote" />
   <meta name="robots" content="index, follow" />
   <meta name="theme-color" content="#0f172a" />
@@ -62,20 +58,23 @@
 
   <!-- Open Graph / Facebook -->
   <meta data-rh="true" property="og:type" content="website" />
+  <meta data-rh="true" property="og:site_name" content="Screen Stickynote" />
   <meta data-rh="true" property="og:url" content="https://screenstickynote.com/" />
-  <meta data-rh="true" property="og:title" content="Infinite Virtual Canvas | Screen Stickynote" />
+  <meta data-rh="true" property="og:title" content="Online Sticky Notes & Infinite Virtual Canvas | Screen Stickynote" />
   <meta data-rh="true" property="og:description"
-    content="Organize your thoughts on an infinite 3D virtual sticky note canvas with real-time sync, offline support, and desktop alarms." />
-  <!-- Replace with actual OG image URL when ready -->
+    content="Organize your thoughts on an infinite 3D virtual sticky note canvas with real-time tab sync, offline local storage, shareable read-only links, and desktop alarms." />
   <meta data-rh="true" property="og:image" content="https://screenstickynote.com/og-image.jpg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Screen Stickynote infinite 3D virtual sticky notes canvas" />
 
   <!-- Twitter -->
   <meta data-rh="true" name="twitter:card" content="summary_large_image" />
   <meta data-rh="true" property="twitter:domain" content="screenstickynote.com" />
   <meta data-rh="true" property="twitter:url" content="https://screenstickynote.com/" />
-  <meta data-rh="true" name="twitter:title" content="Infinite Virtual Canvas | Screen Stickynote" />
+  <meta data-rh="true" name="twitter:title" content="Online Sticky Notes & Infinite Virtual Canvas | Screen Stickynote" />
   <meta data-rh="true" name="twitter:description"
-    content="Organize your thoughts on an infinite 3D virtual sticky note canvas with real-time sync, offline support, and desktop alarms." />
+    content="Organize your thoughts on an infinite 3D virtual sticky note canvas with real-time tab sync, offline local storage, shareable read-only links, and desktop alarms." />
   <meta data-rh="true" name="twitter:image" content="https://screenstickynote.com/og-image.jpg" />
 
   <!-- Structured Data (JSON-LD) -->
@@ -84,11 +83,20 @@
         "@context": "https://schema.org",
         "@type": "WebApplication",
         "name": "Screen Stickynote",
-        "url": "https://screenstickynote.com",
-        "description": "Infinite virtual canvas with realistic 3D skeuomorphic sticky notes, offline local database, real-time tab sync, SaaS JSON backups, and local task reminder alarms.",
+        "url": "https://screenstickynote.com/",
+        "description": "Free offline-first online sticky notes board and infinite virtual canvas with 3D skeuomorphic notes, rich text, real-time tab sync, JSON backups, shareable read-only links, and local task reminder alarms.",
         "applicationCategory": "ProductivityApplication",
         "browserRequirements": "Requires JavaScript. Requires HTML5.",
         "operatingSystem": "All",
+        "isAccessibleForFree": true,
+        "screenshot": "https://screenstickynote.com/og-image.jpg",
+        "featureList": [
+          "Infinite pan and zoom virtual canvas",
+          "3D skeuomorphic sticky notes with rich-text formatting and checklists",
+          "100% offline local IndexedDB storage with multi-tab sync",
+          "Local desktop reminder alarms",
+          "JSON backups and compressed read-only share links"
+        ],
         "offers": {
           "@type": "Offer",
           "price": "0",
@@ -96,9 +104,46 @@
         }
       }
     </script>
-
-  <!-- MS Store Badge -->
-  <script type="module" src="https://get.microsoft.com/badge/ms-store-badge.bundled.js"></script>
+  <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Where is my data stored?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "All your sticky notes and metadata are stored entirely offline in your browser's local IndexedDB database. We do not transmit your notes to any remote servers, ensuring complete privacy."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does auto-sync work across different devices?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. Because Screen Stickynote prioritises absolute privacy, your data is securely locked inside your local browser storage (IndexedDB). It does not automatically sync via the cloud. To move your notes to a new device, simply use the Export JSON feature and import the file on your other machine."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Are the alarms accurate?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Built-in alarms leverage local browser scheduling. They will trigger precisely as long as the browser tab is open or running in the background. Because the app runs entirely offline, network latency will never delay your reminders."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Is Screen Stickynote really free?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes, it is 100% free with no hidden paywalls, no feature limits, and no premium tiers. There are no accounts to create and no data to monetize."
+            }
+          }
+        ]
+      }
+    </script>
 
   <!-- PWA Web Manifest -->
   <link rel="manifest" href="/manifest.json" />
@@ -444,12 +489,11 @@
               traditional note-taking applications that restrict you to vertical scrolling lists, our canvas allows you
               to move freely in any direction, mirroring a physical whiteboard.</p>
             <ul class="list-disc pl-5 space-y-3 text-sm text-slate-500 marker:text-slate-700">
-              <li><strong class="text-slate-300 font-semibold">Panning:</strong> Hold down the Spacebar, click, and drag
-                with your mouse to pan around your workspace. You can also use the middle mouse button, or standard
-                two-finger swipe on touchpads.</li>
-              <li><strong class="text-slate-300 font-semibold">Zooming:</strong> Use the scroll wheel while holding the
-                Control (or Command) key to smoothly zoom in and out. This allows you to overview hundreds of sticky
-                notes at once or focus intensely on a single task.</li>
+              <li><strong class="text-slate-300 font-semibold">Panning:</strong> Left-click and hold on any empty area
+                of the canvas and drag to pan around your workspace, or use a one-finger swipe on touch devices.</li>
+              <li><strong class="text-slate-300 font-semibold">Zooming:</strong> Scroll your mouse wheel (or pinch on
+                touchscreens) to smoothly zoom in and out. This allows you to overview hundreds of sticky notes at once
+                or focus intensely on a single task.</li>
               <li><strong class="text-slate-300 font-semibold">Mini-Map Navigation:</strong> Utilize the minimap radar
                 located in the bottom-right corner to instantly jump between distant clusters of notes across your
                 workspace.</li>
@@ -602,7 +646,7 @@
       <div class="max-w-6xl mx-auto px-6 w-full flex flex-col items-center justify-center gap-8 md:gap-10">
         <div
           class="flex flex-row flex-wrap items-center justify-center gap-x-6 gap-y-4 md:gap-8 text-sm font-bold text-slate-500 w-full md:w-auto">
-          <a href="/download"
+          <a href="/download/"
             class="bg-amber-500 hover:bg-amber-400 text-slate-950 px-4 py-2 rounded-xl flex items-center transition-all shadow-lg hover:shadow-amber-500/20 active:scale-95 shadow-amber-500/10 border border-amber-400/50">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 mr-1.5">
@@ -611,7 +655,13 @@
               <line x1="12" y1="15" x2="12" y2="3"></line>
             </svg> Download App
           </a>
-          <a href="/about" class="hover:text-amber-400 flex items-center gap-2 transition-colors py-2">
+          <a href="/blog/" class="hover:text-amber-400 flex items-center gap-2 transition-colors py-2">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4">
+              <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"></path>
+            </svg> Blog
+          </a>
+          <a href="/about/" class="hover:text-amber-400 flex items-center gap-2 transition-colors py-2">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4">
               <circle cx="12" cy="12" r="10"></circle>
@@ -619,7 +669,7 @@
               <line x1="12" y1="8" x2="12.01" y2="8"></line>
             </svg> About Us
           </a>
-          <a href="/privacy" class="hover:text-amber-400 flex items-center gap-2 transition-colors py-2">
+          <a href="/privacy/" class="hover:text-amber-400 flex items-center gap-2 transition-colors py-2">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4">
               <path
@@ -627,7 +677,7 @@
                 key="oel41y"></path>
             </svg> Privacy Policy
           </a>
-          <a href="/terms" class="hover:text-amber-400 flex items-center gap-2 transition-colors py-2">
+          <a href="/terms/" class="hover:text-amber-400 flex items-center gap-2 transition-colors py-2">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4">
               <path
@@ -639,7 +689,7 @@
               <path d="M16 17H8" key="z1uh3a"></path>
             </svg> Terms of Service
           </a>
-          <a href="/contact" class="hover:text-amber-400 flex items-center gap-2 transition-colors py-2">
+          <a href="/contact/" class="hover:text-amber-400 flex items-center gap-2 transition-colors py-2">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4">
               <path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7" key="132q7q"></path>

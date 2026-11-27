@@ -32,7 +32,7 @@ export const AboutPage: React.FC = () => {
                     <Heart className="w-8 h-8 text-rose-500 mb-4" />
                     <h3 className="text-xl font-bold text-slate-200 mb-2">Crafted for Productivity</h3>
                     <p className="text-slate-400 text-sm max-w-md">
-                        Thank you for organizing your mind with Screen Stickynote. If you have any feedback or ideas to share, please don't hesitate to reach out on our <Link to="/contact" className="text-amber-400 hover:underline">Contact Page</Link>.
+                        Thank you for organizing your mind with Screen Stickynote. If you have any feedback or ideas to share, please don't hesitate to reach out on our <Link to="/contact/" className="text-amber-400 hover:underline">Contact Page</Link>.
                     </p>
                 </div>
             </div>

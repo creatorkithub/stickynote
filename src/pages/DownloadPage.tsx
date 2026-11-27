@@ -21,7 +21,7 @@ declare global {
 }
 
 export const DownloadPage: React.FC = () => {
-    // Dynamic SEO Management
+    // Dynamic SEO Management & on-demand MS Store badge script
     useEffect(() => {
         document.title = "Download Screen Stickynote for Windows | Offline Desktop App";
         const metaDesc = document.querySelector('meta[name="description"]');
@@ -30,10 +30,18 @@ export const DownloadPage: React.FC = () => {
             metaDesc.setAttribute("content", "Download the native Windows executable for Screen Stickynote. Experience an infinite 3D virtual canvas with 100% offline local storage and system tray integration.");
         }
 
+        if (!customElements.get('ms-store-badge') && !document.querySelector('script[data-ms-store-badge]')) {
+            const script = document.createElement('script');
+            script.type = 'module';
+            script.src = 'https://get.microsoft.com/badge/ms-store-badge.bundled.js';
+            script.setAttribute('data-ms-store-badge', 'true');
+            document.head.appendChild(script);
+        }
+
         // Restore meta description on unmount
         return () => {
             if (metaDesc && originalDesc) metaDesc.setAttribute("content", originalDesc);
-            document.title = "Infinite Virtual Canvas & 3D Sticky notes - Screen Stickynote";
+            document.title = "Online Sticky Notes & Infinite Virtual Canvas | Screen Stickynote";
         };
     }, []);
 
@@ -56,7 +64,7 @@ export const DownloadPage: React.FC = () => {
                         Download <span className="text-transparent bg-clip-text bg-gradient-to-r from-amber-400 to-amber-600">Screen Stickynote</span>
                     </h1>
                     <p className="text-base md:text-xl text-slate-400 font-medium leading-relaxed max-w-2xl mx-auto mb-10">
-                        Experience the ultimate productivity tool right on your Windows desktop. Discover our web-based <Link to="/" className="font-semibold text-slate-300 hover:text-amber-400 hover:underline transition-colors">infinite virtual canvas</Link> directly in your browser, or install the native Windows app. As governed by our <Link to="/windows-app-privacy" className="font-semibold text-slate-300 hover:text-amber-400 hover:underline transition-colors">Windows Privacy Policy</Link>, your thoughts remain 100% offline.
+                        Experience the ultimate productivity tool right on your Windows desktop. Discover our web-based <Link to="/" className="font-semibold text-slate-300 hover:text-amber-400 hover:underline transition-colors">infinite virtual canvas</Link> directly in your browser, or install the native Windows app. As governed by our <Link to="/windows-app-privacy/" className="font-semibold text-slate-300 hover:text-amber-400 hover:underline transition-colors">Windows Privacy Policy</Link>, your thoughts remain 100% offline.
                     </p>
 
                     <div className="flex flex-col sm:flex-row items-center justify-center w-full max-w-sm sm:max-w-4xl mx-auto">

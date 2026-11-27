@@ -65,6 +65,7 @@ export function BlogPost() {
         "@type": "BlogPosting",
         "headline": post.title,
         "datePublished": new Date(post.date).toISOString(),
+        "dateModified": new Date(post.date).toISOString(),
         "description": post.excerpt,
         "image": post.thumbnail,
         "author": {
@@ -77,7 +78,7 @@ export function BlogPost() {
             "name": "Screen Stickynote",
             "logo": {
                 "@type": "ImageObject",
-                "url": "https://screenstickynote.com/icon-48.png"
+                "url": "https://screenstickynote.com/icons/icon-192.png"
             }
         },
         "mainEntityOfPage": {
@@ -89,19 +90,25 @@ export function BlogPost() {
     const schemaData = schemaObj ? JSON.stringify(schemaObj) : undefined;
 
     const seoElement = useSEO({
-        title: post ? `${post.title} | Screen Stickynote Blog` : 'Loading... | Screen Stickynote Blog',
+        title: error
+            ? 'Post Not Found | Screen Stickynote Blog'
+            : post
+                ? `${post.title} | Screen Stickynote Blog`
+                : 'Loading... | Screen Stickynote Blog',
         description: post?.excerpt,
         imageUrl: post?.thumbnail,
-        canonicalUrl: slug ? `https://screenstickynote.com/blog/${slug}/` : undefined,
+        canonicalUrl: !error && slug ? `https://screenstickynote.com/blog/${slug}/` : undefined,
         schemaData,
+        noIndex: error,
     });
 
     if (error) {
         return (
             <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-6 text-center">
+                {seoElement}
                 <h1 className="text-4xl font-bold text-white mb-4">Post Not Found</h1>
                 <p className="text-slate-400 mb-8">The article you are looking for does not exist or has been moved.</p>
-                <button onClick={() => navigate('/blog')} className="text-sky-400 hover:text-sky-300 font-semibold flex items-center gap-2">
+                <button onClick={() => navigate('/blog/')} className="text-sky-400 hover:text-sky-300 font-semibold flex items-center gap-2">
                     <ArrowLeft className="w-5 h-5" /> Return to Blog
                 </button>
             </div>
@@ -124,7 +131,7 @@ export function BlogPost() {
             </div>
             <header className="py-6 px-6 sm:px-12 border-b border-slate-900/50 bg-slate-950/80 backdrop-blur-md sticky top-0 z-50">
                 <div className="max-w-4xl mx-auto flex items-center justify-between">
-                    <Link to="/blog" className="flex items-center gap-2 text-slate-400 hover:text-white transition-colors group">
+                    <Link to="/blog/" className="flex items-center gap-2 text-slate-400 hover:text-white transition-colors group">
                         <ArrowLeft className="w-5 h-5 group-hover:-translate-x-1 transition-transform" />
                         <span className="font-semibold tracking-wide">Back</span>
                     </Link>
@@ -205,9 +212,9 @@ export function BlogPost() {
 
                         {/* Simple Links */}
                         <div className="pt-6 border-t border-slate-800 flex flex-wrap gap-x-4 gap-y-2 text-xs text-slate-500 font-medium">
-                            <Link to="/about" className="hover:text-amber-400 transition-colors">About Us</Link>
-                            <Link to="/privacy" className="hover:text-amber-400 transition-colors">Privacy Policy</Link>
-                            <Link to="/contact" className="hover:text-amber-400 transition-colors">Contact</Link>
+                            <Link to="/about/" className="hover:text-amber-400 transition-colors">About Us</Link>
+                            <Link to="/privacy/" className="hover:text-amber-400 transition-colors">Privacy Policy</Link>
+                            <Link to="/contact/" className="hover:text-amber-400 transition-colors">Contact</Link>
                         </div>
                     </aside>
                 </div>

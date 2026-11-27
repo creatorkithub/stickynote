@@ -6,13 +6,15 @@ interface SEOProps {
     canonicalUrl?: string;
     imageUrl?: string;
     schemaData?: string;
+    noIndex?: boolean;
 }
 
-export function useSEO({ title, description, canonicalUrl, imageUrl, schemaData }: SEOProps) {
+export function useSEO({ title, description, canonicalUrl, imageUrl, schemaData, noIndex = false }: SEOProps) {
     // We can return a Helmet component to be rendered by the consumer page
     return (
         <Helmet>
             <title>{title}</title>
+            <meta name="robots" content={noIndex ? 'noindex, nofollow' : 'index, follow'} />
             {description && <meta name="description" content={description} />}
             {canonicalUrl && <link rel="canonical" href={canonicalUrl} />}
 

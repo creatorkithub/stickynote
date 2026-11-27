@@ -4,7 +4,7 @@ import type { BlogPostData } from '../../types/blog';
 export function BlogCard({ post }: { post: BlogPostData }) {
     return (
         <Link
-            to={`/blog/${post.slug}`}
+            to={`/blog/${post.slug}/`}
             className="group flex flex-col bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden hover:border-sky-500/50 transition-all duration-300 hover:shadow-[0_0_30px_-5px_rgba(2,132,199,0.3)] hover:-translate-y-1"
         >
             <div className="aspect-video w-full overflow-hidden bg-slate-800 relative">

@@ -15,6 +15,8 @@ export function BlogIndex() {
     const seoElement = useSEO({
         title: 'Development Blog | Screen Stickynote',
         description: 'Read the latest updates, tutorials, and deep-dives about the Screen Stickynote application.',
+        canonicalUrl: 'https://screenstickynote.com/blog/',
+        imageUrl: 'https://screenstickynote.com/og-image.jpg',
     });
 
     useEffect(() => {
