@@ -1,3 +1,5 @@
+import type { CanvasSticker } from './sticker';
+
 export type ColorPaletteId = 'canary' | 'mint' | 'magenta' | 'sky' | 'tangerine' | 'pink';
 
 export interface ColorProfile {
@@ -47,6 +49,7 @@ export interface BackupMetadata {
 export interface BackupPayload {
     metadata: BackupMetadata;
     notes: StickyNote[];
+    stickers?: CanvasSticker[];
 }
 
 export type BroadcastMessageType =

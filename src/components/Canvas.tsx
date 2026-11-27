@@ -9,6 +9,7 @@ interface CanvasProps {
     notes: StickyNoteType[];
     stickers: CanvasSticker[];
     transform: CanvasTransform;
+    readOnly?: boolean;
     onWheel: (e: WheelEvent) => void;
     onStartPan: (x: number, y: number, button: number) => boolean;
     onDoPan: (x: number, y: number) => boolean;
@@ -34,6 +35,7 @@ export const Canvas: React.FC<CanvasProps> = ({
     notes,
     stickers,
     transform,
+    readOnly = false,
     onWheel,
     onStartPan,
     onDoPan,
@@ -175,7 +177,7 @@ export const Canvas: React.FC<CanvasProps> = ({
             if (selectedStickerIds.size > 0) setSelectedStickerIds(new Set());
         }
 
-        if (e.detail === 2 && e.target === canvasRef.current && e.button === 0) {
+        if (!readOnly && e.detail === 2 && e.target === canvasRef.current && e.button === 0) {
             const rect = canvasRef.current.getBoundingClientRect();
             const clickX = (e.clientX - rect.left - transform.x) / transform.scale;
             const clickY = (e.clientY - rect.top - transform.y) / transform.scale;
@@ -298,6 +300,7 @@ export const Canvas: React.FC<CanvasProps> = ({
                             note={note}
                             canvasScale={transform.scale}
                             isSelected={note.id !== undefined && selectedNoteIds.has(note.id)}
+                            readOnly={readOnly}
                             onUpdateSpatial={onUpdateSpatial}
                             onUpdateText={onUpdateText}
                             onUpdateImmediate={onUpdateImmediate}
@@ -314,6 +317,7 @@ export const Canvas: React.FC<CanvasProps> = ({
                             sticker={sticker}
                             canvasScale={transform.scale}
                             isSelected={sticker.id !== undefined && selectedStickerIds.has(sticker.id)}
+                            readOnly={readOnly}
                             onUpdateSpatial={onUpdateStickerSpatial}
                             onDelete={onDeleteSticker}
                             onBringToFront={onBringStickerToFront}
@@ -327,16 +331,20 @@ export const Canvas: React.FC<CanvasProps> = ({
                 <div className="absolute inset-0 flex flex-col items-center justify-center px-6 pointer-events-none text-slate-400">
                     <div className="w-full max-w-sm p-6 sm:p-8 rounded-3xl bg-slate-900/90 border border-slate-700/60 backdrop-blur-md text-center pointer-events-auto shadow-2xl">
                         <Sparkles className="w-10 h-10 text-amber-400 mx-auto mb-3 animate-bounce" />
-                        <h3 className="text-base font-bold text-slate-200">Canvas is Empty</h3>
+                        <h3 className="text-base font-bold text-slate-200">{readOnly ? 'Shared Board is Empty' : 'Canvas is Empty'}</h3>
                         <p className="text-xs text-slate-400 mt-1 mb-4">
-                            Double-click anywhere or click button below to create your first 3D sticky note.
+                            {readOnly
+                                ? 'No sticky notes match this view.'
+                                : 'Double-click anywhere or click button below to create your first 3D sticky note.'}
                         </p>
-                        <button
-                            onClick={() => onAddNoteAtPosition(200, 150)}
-                            className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs rounded-xl shadow transition-transform hover:scale-105 inline-flex items-center gap-1.5"
-                        >
-                            <Plus className="w-4 h-4" /> Add Sticky Note
-                        </button>
+                        {!readOnly && (
+                            <button
+                                onClick={() => onAddNoteAtPosition(200, 150)}
+                                className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs rounded-xl shadow transition-transform hover:scale-105 inline-flex items-center gap-1.5"
+                            >
+                                <Plus className="w-4 h-4" /> Add Sticky Note
+                            </button>
+                        )}
                     </div>
                 </div>
             )}

@@ -6,6 +6,7 @@ interface StickerBadgeItemProps {
     sticker: CanvasSticker;
     canvasScale: number;
     isSelected?: boolean;
+    readOnly?: boolean;
     onUpdateSpatial: (id: number, updates: { x: number; y: number }) => void;
     onDelete: (id: number) => void;
     onBringToFront: (id: number) => void;
@@ -15,6 +16,7 @@ export const StickerBadgeItem: React.FC<StickerBadgeItemProps> = ({
     sticker,
     canvasScale,
     isSelected = false,
+    readOnly = false,
     onUpdateSpatial,
     onDelete,
     onBringToFront,
@@ -42,6 +44,11 @@ export const StickerBadgeItem: React.FC<StickerBadgeItemProps> = ({
     const currentPosRef = useRef({ x: sticker.x, y: sticker.y });
 
     const handleDragStart = (e: React.MouseEvent | React.TouchEvent) => {
+        if (readOnly) {
+            e.stopPropagation();
+            onBringToFront(sticker.id!);
+            return;
+        }
         e.stopPropagation();
         onBringToFront(sticker.id!);
 
@@ -135,7 +142,7 @@ export const StickerBadgeItem: React.FC<StickerBadgeItemProps> = ({
             }}
             onMouseDown={handleDragStart}
             onTouchStart={handleDragStart}
-            className={`absolute top-0 left-0 group cursor-move select-none rounded-full transition-shadow ${isSelected ? 'ring-4 ring-indigo-500/90 ring-offset-2 ring-offset-slate-900/60 shadow-2xl shadow-indigo-500/40 z-40' : ''
+            className={`absolute top-0 left-0 group ${readOnly ? 'cursor-default' : 'cursor-move'} select-none rounded-full transition-shadow ${isSelected ? 'ring-4 ring-indigo-500/90 ring-offset-2 ring-offset-slate-900/60 shadow-2xl shadow-indigo-500/40 z-40' : ''
                 }`}
             style={{
                 transform: `translate(${Math.round(currentX)}px, ${Math.round(currentY)}px) rotate(${sticker.rotation}deg)`,
@@ -181,18 +188,20 @@ export const StickerBadgeItem: React.FC<StickerBadgeItemProps> = ({
                 )}
 
                 {/* Quick Delete Badge Button on Hover */}
-                <button
-                    onMouseDown={(e) => e.stopPropagation()}
-                    onTouchStart={(e) => e.stopPropagation()}
-                    onClick={(e) => {
-                        e.stopPropagation();
-                        onDelete(sticker.id!);
-                    }}
-                    title="Delete Sticker"
-                    className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-slate-900/90 text-white text-xs flex items-center justify-center opacity-0 group-hover:opacity-100 hover:bg-red-600 transition-all shadow-md cursor-pointer z-10"
-                >
-                    ✕
-                </button>
+                {!readOnly && (
+                    <button
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onTouchStart={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            onDelete(sticker.id!);
+                        }}
+                        title="Delete Sticker"
+                        className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-slate-900/90 text-white text-xs flex items-center justify-center opacity-0 group-hover:opacity-100 hover:bg-red-600 transition-all shadow-md cursor-pointer z-10"
+                    >
+                        ✕
+                    </button>
+                )}
             </div>
         </div>
     );

@@ -1,16 +1,18 @@
 /* eslint-disable react-hooks/exhaustive-deps */
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Undo2 } from 'lucide-react';
+import { Undo2, Eye, CopyPlus, X as CloseIcon } from 'lucide-react';
 import { db, seedDefaultNotesIfEmpty } from './db/database';
 import type { StickyNote, ColorPaletteId } from './types/note';
 import type { StickerBadgeType } from './types/sticker';
 import { useCanvasPanZoom } from './hooks/useCanvasPanZoom';
 import { useAutoSaveSync } from './hooks/useAutoSaveSync';
 import { useIdle } from './hooks/useIdle';
+import { encodeSharedBoard, decodeSharedBoardFromHash, type DecodedSharedBoard } from './utils/shareBoard';
 import { Canvas } from './components/Canvas';
 import { UtilityBar } from './components/UtilityBar';
 import { MiniMap } from './components/MiniMap';
+import { SaveStatusBadge } from './components/SaveStatusBadge';
 import { StickersDrawer } from './components/StickersDrawer';
 import { NotificationManager } from './components/NotificationManager';
 import { CookieConsent } from './components/CookieConsent';
@@ -32,6 +34,21 @@ export function App() {
   const [undoStack, setUndoStack] = useState<StickyNote[]>([]);
   const [redoStack, setRedoStack] = useState<StickyNote[]>([]);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastShowUndo, setToastShowUndo] = useState(false);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [isSeedDone, setIsSeedDone] = useState(false);
+  const [sharedPreview, setSharedPreview] = useState<DecodedSharedBoard | null>(null);
+
+  const showToast = useCallback((message: string, withUndo = false, durationMs = 4500) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToastMessage(message);
+    setToastShowUndo(withUndo);
+    toastTimerRef.current = setTimeout(() => {
+      setToastMessage(null);
+      setToastShowUndo(false);
+      toastTimerRef.current = null;
+    }, durationMs);
+  }, []);
 
   const handleToggleAlarm = useCallback(() => {
     setIsAlarmEnabled((prev) => {
@@ -43,22 +60,26 @@ export function App() {
 
   // Seed default notes on first app launch
   useEffect(() => {
-    seedDefaultNotesIfEmpty();
+    seedDefaultNotesIfEmpty().finally(() => {
+      setIsSeedDone(true);
+    });
     if ('Notification' in window) {
       setNotificationPermission(Notification.permission);
     }
   }, []);
 
   // Fetch active notes & stickers using Dexie live queries
-  const rawNotes = useLiveQuery(
+  const rawNotesQuery = useLiveQuery(
     () => db.stickynotes.toArray(),
     []
-  ) || [];
+  );
+  const rawNotes = rawNotesQuery || [];
 
-  const rawStickers = useLiveQuery(
+  const rawStickersQuery = useLiveQuery(
     () => db.stickers.toArray(),
     []
-  ) || [];
+  );
+  const rawStickers = rawStickersQuery || [];
 
   // Canvas Pan & Zoom Hook
   const {
@@ -78,17 +99,76 @@ export function App() {
 
   // Auto-Save & Tab Sync Matrix Hook
   const {
+    saveStatus,
+    lastSavedAt,
+    markInitialLoaded,
+    trackAsyncSave,
     saveSpatialDebounced,
     saveTextDebounced,
     saveImmediate,
     notifyDelete,
   } = useAutoSaveSync();
 
+  useEffect(() => {
+    if (isSeedDone && rawNotesQuery !== undefined && rawStickersQuery !== undefined) {
+      markInitialLoaded();
+    }
+  }, [isSeedDone, rawNotesQuery, rawStickersQuery, markInitialLoaded]);
+
+  const isReadOnly = sharedPreview !== null;
+  const activeNotes = sharedPreview ? sharedPreview.notes : rawNotes;
+  const activeStickers = sharedPreview ? sharedPreview.stickers : rawStickers;
+
+  // Load read-only shared board from URL hash (#share=...)
+  useEffect(() => {
+    const loadFromHash = async () => {
+      const hash = window.location.hash;
+      if (!hash.startsWith('#share=')) {
+        setSharedPreview(null);
+        return;
+      }
+
+      try {
+        const decoded = await decodeSharedBoardFromHash(hash);
+        if (!decoded) return;
+
+        setSharedPreview(decoded);
+
+        // Center viewport on shared board items
+        const items = [
+          ...decoded.notes.map((n) => ({ x: n.x, y: n.y, w: n.width || 300, h: n.height || 250 })),
+          ...decoded.stickers.map((s) => ({ x: s.x, y: s.y, w: s.size || 58, h: s.size || 58 })),
+        ];
+        if (items.length > 0) {
+          const minX = Math.min(...items.map((i) => i.x));
+          const minY = Math.min(...items.map((i) => i.y));
+          const maxX = Math.max(...items.map((i) => i.x + i.w));
+          const maxY = Math.max(...items.map((i) => i.y + i.h));
+          const centerX = (minX + maxX) / 2;
+          const centerY = (minY + maxY) / 2;
+          setTransform({
+            x: Math.round(window.innerWidth / 2 - centerX),
+            y: Math.round(window.innerHeight / 2 - centerY),
+            scale: 1,
+          });
+        }
+      } catch (err) {
+        console.error('Failed to decode shared board link:', err);
+        showToast('Could not open shared link: invalid or corrupted board data.', false, 6000);
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+    };
+
+    loadFromHash();
+    window.addEventListener('hashchange', loadFromHash);
+    return () => window.removeEventListener('hashchange', loadFromHash);
+  }, [setTransform, showToast]);
+
   // Zen Mode Idle Tracker (Auto-hide UI after 3.5s of inactivity, disable if menus are open)
-  const isIdle = useIdle(3500, isStickersOpen);
+  const isIdle = useIdle(3500, isStickersOpen || isReadOnly);
 
   // Filter notes based on search query & color profile
-  const filteredNotes = rawNotes.filter((note) => {
+  const filteredNotes = activeNotes.filter((note) => {
     const matchesColor = selectedColorFilter === 'all' || note.color === selectedColorFilter;
     const q = searchQuery.trim().toLowerCase();
     if (!q) return matchesColor;
@@ -156,8 +236,8 @@ export function App() {
       updatedAt: Date.now(),
     };
 
-    await db.stickynotes.add(newNote);
-  }, [rawNotes, rawStickers, transform]);
+    await trackAsyncSave(() => db.stickynotes.add(newNote));
+  }, [rawNotes, rawStickers, transform, trackAsyncSave]);
 
   const handleAddNoteAtPosition = useCallback(async (x: number, y: number) => {
     const maxZ = Math.max(0, ...rawNotes.map((n) => n.zIndex || 0), ...rawStickers.map((s) => s.zIndex || 0));
@@ -179,8 +259,8 @@ export function App() {
       updatedAt: Date.now(),
     };
 
-    await db.stickynotes.add(newNote);
-  }, [rawNotes, rawStickers]);
+    await trackAsyncSave(() => db.stickynotes.add(newNote));
+  }, [rawNotes, rawStickers, trackAsyncSave]);
 
   // Sticker Handlers
   const handleAddSticker = useCallback(async (badgeType: StickerBadgeType) => {
@@ -196,7 +276,7 @@ export function App() {
     const targetX = Math.round((screenTargetX + cascadeOffset - transform.x) / transform.scale);
     const targetY = Math.round((screenTargetY + cascadeOffset - transform.y) / transform.scale);
 
-    await db.stickers.add({
+    await trackAsyncSave(() => db.stickers.add({
       badgeType,
       x: targetX,
       y: targetY,
@@ -204,35 +284,63 @@ export function App() {
       rotation: randomRotation,
       zIndex: maxZ + 1,
       updatedAt: Date.now(),
-    });
-  }, [rawNotes, rawStickers, transform]);
+    }));
+  }, [rawNotes, rawStickers, transform, trackAsyncSave]);
 
   const handleUpdateStickerSpatial = useCallback(async (id: number, spatial: { x: number; y: number }) => {
-    await db.stickers.update(id, { ...spatial, updatedAt: Date.now() });
-  }, []);
+    await trackAsyncSave(() => db.stickers.update(id, { ...spatial, updatedAt: Date.now() }));
+  }, [trackAsyncSave]);
 
   const handleDeleteSticker = useCallback(async (id: number) => {
-    await db.stickers.delete(id);
-  }, []);
+    await trackAsyncSave(() => db.stickers.delete(id));
+  }, [trackAsyncSave]);
 
   const handleBringStickerToFront = useCallback(async (id: number) => {
     const maxZ = Math.max(0, ...rawNotes.map((n) => n.zIndex || 0), ...rawStickers.map((s) => s.zIndex || 0));
-    await db.stickers.update(id, { zIndex: maxZ + 1 });
-  }, [rawNotes, rawStickers]);
+    await trackAsyncSave(() => db.stickers.update(id, { zIndex: maxZ + 1 }));
+  }, [rawNotes, rawStickers, trackAsyncSave]);
 
   const handleSendStickerToBack = useCallback(async (id: number) => {
     const minZ = Math.min(0, ...rawNotes.map((n) => n.zIndex || 0), ...rawStickers.map((s) => s.zIndex || 0));
-    await db.stickers.update(id, { zIndex: minZ - 1 });
-  }, [rawNotes, rawStickers]);
+    await trackAsyncSave(() => db.stickers.update(id, { zIndex: minZ - 1 }));
+  }, [rawNotes, rawStickers, trackAsyncSave]);
 
   // Bring Clicked Note to Front (Increase zIndex)
   const handleBringToFront = useCallback(async (id: number) => {
+    if (isReadOnly) {
+      setSharedPreview((prev) => {
+        if (!prev) return prev;
+        const maxZ = Math.max(0, ...prev.notes.map((n) => n.zIndex || 0), ...prev.stickers.map((s) => s.zIndex || 0));
+        const target = prev.notes.find((n) => n.id === id);
+        if (!target || target.zIndex >= maxZ) return prev;
+        return {
+          ...prev,
+          notes: prev.notes.map((n) => (n.id === id ? { ...n, zIndex: maxZ + 1 } : n)),
+        };
+      });
+      return;
+    }
     const maxZ = Math.max(0, ...rawNotes.map((n) => n.zIndex || 0), ...rawStickers.map((s) => s.zIndex || 0));
     const currentNote = rawNotes.find((n) => n.id === id);
     if (currentNote && currentNote.zIndex < maxZ) {
       saveImmediate(id, { zIndex: maxZ + 1 });
     }
-  }, [rawNotes, rawStickers, saveImmediate]);
+  }, [isReadOnly, rawNotes, rawStickers, saveImmediate]);
+
+  const handleBringStickerToFrontReadOnlyAware = useCallback(async (id: number) => {
+    if (isReadOnly) {
+      setSharedPreview((prev) => {
+        if (!prev) return prev;
+        const maxZ = Math.max(0, ...prev.notes.map((n) => n.zIndex || 0), ...prev.stickers.map((s) => s.zIndex || 0));
+        return {
+          ...prev,
+          stickers: prev.stickers.map((s) => (s.id === id ? { ...s, zIndex: maxZ + 1 } : s)),
+        };
+      });
+      return;
+    }
+    await handleBringStickerToFront(id);
+  }, [isReadOnly, handleBringStickerToFront]);
 
   const handleSendToBack = useCallback(async (id: number) => {
     const minZ = Math.min(0, ...rawNotes.map((n) => n.zIndex || 0), ...rawStickers.map((s) => s.zIndex || 0));
@@ -246,14 +354,13 @@ export function App() {
     setUndoStack((prev) => prev.slice(0, -1));
 
     // Re-add to database
-    await db.stickynotes.put(noteToRestore);
+    await trackAsyncSave(() => db.stickynotes.put(noteToRestore));
 
     // Push to redo stack
     setRedoStack((prev) => [...prev, noteToRestore]);
 
-    setToastMessage(`Restored "${noteToRestore.title || 'Sticky Note'}"`);
-    setTimeout(() => setToastMessage(null), 4000);
-  }, [undoStack]);
+    showToast(`Restored "${noteToRestore.title || 'Sticky Note'}"`);
+  }, [undoStack, trackAsyncSave, showToast]);
 
   const handleRedo = useCallback(async () => {
     if (redoStack.length === 0) return;
@@ -261,18 +368,18 @@ export function App() {
     setRedoStack((prev) => prev.slice(0, -1));
 
     if (noteToDeleteAgain.id !== undefined) {
-      await db.stickynotes.delete(noteToDeleteAgain.id);
+      await trackAsyncSave(() => db.stickynotes.delete(noteToDeleteAgain.id!));
       notifyDelete(noteToDeleteAgain.id);
     }
 
     setUndoStack((prev) => [...prev, noteToDeleteAgain]);
-    setToastMessage(`Deleted "${noteToDeleteAgain.title || 'Sticky Note'}"`);
-    setTimeout(() => setToastMessage(null), 4000);
-  }, [redoStack, notifyDelete]);
+    showToast(`Deleted "${noteToDeleteAgain.title || 'Sticky Note'}"`);
+  }, [redoStack, notifyDelete, trackAsyncSave, showToast]);
 
   // Global Keyboard Shortcuts for Undo (Ctrl+Z) & Redo (Ctrl+Y / Ctrl+Shift+Z)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isReadOnly) return;
       const activeEl = document.activeElement;
       const isTyping = activeEl && (
         activeEl.tagName === 'INPUT' ||
@@ -297,20 +404,109 @@ export function App() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleUndo, handleRedo]);
+  }, [isReadOnly, handleUndo, handleRedo]);
 
   const handleDeleteNote = useCallback(async (id: number) => {
     const targetNote = rawNotes.find((n) => n.id === id);
     if (targetNote) {
       setUndoStack((prev) => [...prev, targetNote]);
       setRedoStack([]); // Clear redo stack on new action
-      setToastMessage('Sticky note deleted');
-      setTimeout(() => setToastMessage(null), 6000);
+      showToast('Sticky note deleted', true, 6000);
     }
 
-    await db.stickynotes.delete(id);
+    await trackAsyncSave(() => db.stickynotes.delete(id));
     notifyDelete(id);
-  }, [rawNotes, notifyDelete]);
+  }, [rawNotes, notifyDelete, trackAsyncSave, showToast]);
+
+  const handleShareLink = useCallback(async () => {
+    try {
+      if (activeNotes.length === 0 && activeStickers.length === 0) {
+        showToast('Add a note or sticker before sharing a board link.');
+        return;
+      }
+
+      const result = await encodeSharedBoard(activeNotes, activeStickers);
+      let copied = false;
+      if (navigator.clipboard && window.isSecureContext) {
+        try {
+          await navigator.clipboard.writeText(result.url);
+          copied = true;
+        } catch {
+          copied = false;
+        }
+      }
+
+      if (!copied) {
+        window.prompt('Copy your read-only board link:', result.url);
+      }
+
+      if (result.omittedMediaCount > 0) {
+        showToast(
+          `Share link copied! (${result.omittedMediaCount} media item(s) omitted — use PNG/JSON for media)`,
+          false,
+          6500
+        );
+      } else if (result.tooLarge) {
+        showToast(
+          `Share link copied (${Math.round(result.hashLength / 1024)} KB — very large links may truncate in some apps)`,
+          false,
+          6500
+        );
+      } else {
+        showToast('Shareable read-only link copied to clipboard!');
+      }
+    } catch (err) {
+      showToast(`Could not generate share link: ${(err as Error).message}`, false, 6000);
+    }
+  }, [activeNotes, activeStickers, showToast]);
+
+  const handleCloneSharedToBoard = useCallback(async () => {
+    if (!sharedPreview) return;
+    const now = Date.now();
+    await trackAsyncSave(async () => {
+      if (sharedPreview.notes.length > 0) {
+        const clonedNotes: StickyNote[] = sharedPreview.notes.map((n, idx) => ({
+          title: n.title,
+          text: n.text,
+          richTextHtml: n.richTextHtml,
+          x: n.x,
+          y: n.y,
+          width: n.width,
+          height: n.height,
+          zIndex: n.zIndex,
+          color: n.color,
+          rotation: n.rotation,
+          isPinned: n.isPinned,
+          reminderTime: null,
+          isReminderTriggered: false,
+          updatedAt: now + idx,
+        }));
+        await db.stickynotes.bulkAdd(clonedNotes);
+      }
+      if (sharedPreview.stickers.length > 0) {
+        const clonedStickers = sharedPreview.stickers.map((s, idx) => ({
+          badgeType: s.badgeType,
+          x: s.x,
+          y: s.y,
+          size: s.size,
+          rotation: s.rotation,
+          zIndex: s.zIndex,
+          updatedAt: now + idx,
+        }));
+        await db.stickers.bulkAdd(clonedStickers);
+      }
+    });
+
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    setSharedPreview(null);
+    showToast('Saved shared board copy to your workspace!');
+  }, [sharedPreview, trackAsyncSave, showToast]);
+
+  const handleExitSharedPreview = useCallback(() => {
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    setSharedPreview(null);
+    showToast('Returned to your local workspace.');
+  }, [showToast]);
 
   const handleRequestNotificationPermission = useCallback(async () => {
     if ('Notification' in window) {
@@ -350,12 +546,14 @@ export function App() {
   }, [rawNotes, transform.scale, setTransform, handleBringToFront]);
 
   return (
-    <div className="flex flex-col w-full min-h-screen bg-slate-950 font-sans text-slate-100">
+    <div className="flex flex-col w-full max-w-full overflow-x-hidden min-h-screen bg-slate-950 font-sans text-slate-100">
       <main className="relative w-full h-[100vh] overflow-hidden">
         {/* Control Utility Bar */}
         <UtilityBar
           transform={transform}
-          notes={rawNotes}
+          notes={activeNotes}
+          stickers={activeStickers}
+          readOnly={isReadOnly}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           selectedColorFilter={selectedColorFilter}
@@ -363,12 +561,16 @@ export function App() {
           onAddNote={handleAddNote}
           onUndo={handleUndo}
           onRedo={handleRedo}
-          canUndo={undoStack.length > 0}
-          canRedo={redoStack.length > 0}
+          canUndo={!isReadOnly && undoStack.length > 0}
+          canRedo={!isReadOnly && redoStack.length > 0}
           onZoomIn={zoomIn}
           onZoomOut={zoomOut}
           onResetZoom={resetZoom}
           onReloadNotes={() => { }}
+          onTrackSave={trackAsyncSave}
+          onShareLink={handleShareLink}
+          saveStatus={saveStatus}
+          lastSavedAt={lastSavedAt}
           notificationPermission={notificationPermission}
           onRequestNotificationPermission={handleRequestNotificationPermission}
           isAlarmEnabled={isAlarmEnabled}
@@ -378,9 +580,34 @@ export function App() {
           isIdleHidden={isIdle}
         />
 
+        {/* Read-Only Shared Board Preview Banner */}
+        {isReadOnly && sharedPreview && (
+          <div className="fixed lg:absolute top-16 lg:top-[74px] left-1/2 -translate-x-1/2 z-[45] max-w-[calc(100vw-1.5rem)] w-max flex flex-wrap items-center justify-center gap-2 sm:gap-3 px-3.5 py-2 rounded-2xl bg-slate-900/95 border border-emerald-500/40 shadow-2xl backdrop-blur-md text-xs">
+            <div className="flex items-center gap-1.5 text-emerald-300 font-semibold">
+              <Eye className="w-4 h-4 shrink-0" />
+              <span>Shared Board (Read-Only)</span>
+            </div>
+            <button
+              onClick={handleCloneSharedToBoard}
+              className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold transition-transform active:scale-95 cursor-pointer"
+            >
+              <CopyPlus className="w-3.5 h-3.5 stroke-[2.5]" />
+              <span>Save Copy to My Board</span>
+            </button>
+            <button
+              onClick={handleExitSharedPreview}
+              title="Exit shared view"
+              className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 transition-colors cursor-pointer"
+            >
+              <CloseIcon className="w-3.5 h-3.5" />
+              <span>Exit</span>
+            </button>
+          </div>
+        )}
+
         {/* Buttons & Badges Selection Drawer */}
         <StickersDrawer
-          isOpen={isStickersOpen}
+          isOpen={!isReadOnly && isStickersOpen}
           onClose={() => setIsStickersOpen(false)}
           onAddSticker={handleAddSticker}
         />
@@ -388,8 +615,9 @@ export function App() {
         {/* Main Infinite Canvas Workspace */}
         <Canvas
           notes={filteredNotes}
-          stickers={rawStickers}
+          stickers={activeStickers}
           transform={transform}
+          readOnly={isReadOnly}
           onWheel={handleWheel}
           onStartPan={startPan}
           onDoPan={doPan}
@@ -406,14 +634,14 @@ export function App() {
           onAddNoteAtPosition={handleAddNoteAtPosition}
           onUpdateStickerSpatial={handleUpdateStickerSpatial}
           onDeleteSticker={handleDeleteSticker}
-          onBringStickerToFront={handleBringStickerToFront}
+          onBringStickerToFront={handleBringStickerToFrontReadOnlyAware}
           onSendStickerToBack={handleSendStickerToBack}
           isIdleHidden={isIdle}
         />
 
         {/* Interactive MiniMap */}
         <MiniMap
-          notes={rawNotes}
+          notes={activeNotes}
           transform={transform}
           onNavigate={(newX, newY) => setTransform((prev) => ({ ...prev, x: newX, y: newY }))}
           onResetView={resetZoom}
@@ -422,25 +650,37 @@ export function App() {
           isIdleHidden={isIdle}
         />
 
+        {/* Auto-Save Status Indicator */}
+        {!isReadOnly && (
+          <SaveStatusBadge
+            status={saveStatus}
+            lastSavedAt={lastSavedAt}
+            isIdleHidden={isIdle}
+          />
+        )}
+
         {/* Local Alarm Service Loop */}
         <NotificationManager isAlarmEnabled={isAlarmEnabled} onFocusNote={handleFocusNote} />
 
-        {/* Floating Toast Banner for Accidental Delete Recovery & Undo */}
+        {/* Floating Toast Banner for Accidental Delete Recovery, Export & Share */}
         {toastMessage && (
-          <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-[10000] flex items-center gap-3 bg-slate-900/95 text-slate-100 px-4 py-2.5 rounded-2xl border border-slate-700/90 shadow-2xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 duration-200">
+          <div className="fixed sm:absolute bottom-14 sm:bottom-16 left-1/2 -translate-x-1/2 z-[10000] max-w-[calc(100vw-1.5rem)] flex items-center gap-3 bg-slate-900/95 text-slate-100 px-4 py-2.5 rounded-2xl border border-slate-700/90 shadow-2xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 duration-200">
             <span className="text-xs font-medium text-slate-200">{toastMessage}</span>
-            {undoStack.length > 0 && (
+            {toastShowUndo && undoStack.length > 0 && (
               <button
                 onClick={handleUndo}
-                className="flex items-center gap-1.5 text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 px-3 py-1 rounded-xl shadow transition-all hover:scale-105 active:scale-95 cursor-pointer"
+                className="flex items-center gap-1.5 text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 px-3 py-1 rounded-xl shadow transition-all hover:scale-105 active:scale-95 cursor-pointer shrink-0"
               >
                 <Undo2 className="w-3.5 h-3.5 stroke-[2.5]" />
                 <span>Undo</span>
               </button>
             )}
             <button
-              onClick={() => setToastMessage(null)}
-              className="text-slate-400 hover:text-white text-xs p-1 font-bold ml-1"
+              onClick={() => {
+                setToastMessage(null);
+                setToastShowUndo(false);
+              }}
+              className="text-slate-400 hover:text-white text-xs p-1 font-bold ml-1 shrink-0"
             >
               ✕
             </button>

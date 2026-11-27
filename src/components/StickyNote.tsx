@@ -26,6 +26,7 @@ interface StickyNoteProps {
     note: StickyNoteType;
     canvasScale: number;
     isSelected?: boolean;
+    readOnly?: boolean;
     onUpdateSpatial: (id: number, spatial: Partial<StickyNoteType>) => void;
     onUpdateText: (id: number, content: { text: string; richTextHtml: string }) => void;
     onUpdateImmediate: (id: number, changes: Partial<StickyNoteType>) => void;
@@ -38,6 +39,7 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
     note,
     canvasScale,
     isSelected = false,
+    readOnly = false,
     onUpdateSpatial,
     onUpdateText,
     onUpdateImmediate,
@@ -391,7 +393,7 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
     };
 
     const handleDragStart = (e: React.MouseEvent | React.TouchEvent) => {
-        if (note.isPinned) return;
+        if (readOnly || note.isPinned) return;
 
         e.stopPropagation();
 
@@ -476,6 +478,7 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
     const resizeRAFRef = useRef<number | null>(null);
 
     const handleResizeStart = (e: React.MouseEvent | React.TouchEvent) => {
+        if (readOnly) return;
         e.stopPropagation();
         onBringToFront(note.id!);
         setIsResizing(true);
@@ -607,6 +610,7 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
 
     // Virtual Checkbox Click Interceptor mapping HTML native DOM lists to pure CSS pseudo-states!
     const handleEditableClick = (e: React.MouseEvent<HTMLDivElement>) => {
+        if (readOnly) return;
         const target = e.target as HTMLElement;
 
         // Media Delete Button Intercept
@@ -813,7 +817,7 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
             }}
         >
             {/* Floating ✕ Delete Badge Pop-up on Hover */}
-            {!note.isPinned && (
+            {!readOnly && !note.isPinned && (
                 <button
                     onMouseDown={(e) => e.stopPropagation()}
                     onTouchStart={(e) => e.stopPropagation()}
@@ -952,11 +956,11 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                     onTouchEnd={handleHeaderTouchEnd}
                     onTouchCancel={handleHeaderTouchEnd}
                     style={{ backgroundColor: colorProfile.headerHex }}
-                    className={`min-h-[36px] px-3 py-1 rounded-t-[5px] flex items-center justify-between cursor-move border-b border-black/10 ${note.isPinned ? 'cursor-default' : ''}`}
+                    className={`min-h-[36px] px-3 py-1 rounded-t-[5px] flex items-center justify-between border-b border-black/10 ${readOnly || note.isPinned ? 'cursor-default' : 'cursor-move'}`}
                 >
                     <div className="flex items-center gap-1.5 opacity-100 min-w-0 flex-1 py-0.5">
                         <GripHorizontal className="w-4 h-4 text-black/80 stroke-[2.2] shrink-0 self-center" />
-                        {isEditingTitle ? (
+                        {isEditingTitle && !readOnly ? (
                             <textarea
                                 rows={1}
                                 value={titleInput}
@@ -977,24 +981,27 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                         ) : (
                             <span
                                 onClick={(e) => {
+                                    if (readOnly) return;
                                     e.stopPropagation();
                                     setIsEditingTitle(true);
                                 }}
                                 onDoubleClick={(e) => {
+                                    if (readOnly) return;
                                     e.stopPropagation();
                                     setIsEditingTitle(true);
                                 }}
-                                title="Click to edit header title"
-                                className="text-xs font-bold uppercase tracking-wider text-slate-900 hover:bg-black/10 px-1 py-0.5 rounded cursor-pointer transition-colors border border-transparent hover:border-black/20 flex items-center gap-1 break-words whitespace-normal leading-tight group/title"
+                                title={readOnly ? undefined : "Click to edit header title"}
+                                className={`text-xs font-bold uppercase tracking-wider text-slate-900 px-1 py-0.5 rounded transition-colors border border-transparent flex items-center gap-1 break-words whitespace-normal leading-tight group/title ${readOnly ? '' : 'hover:bg-black/10 cursor-pointer hover:border-black/20'}`}
                             >
                                 <span className="break-words line-clamp-2">{note.title || (note.isPinned ? 'PINNED' : 'POST-IT')}</span>
-                                <span className="opacity-0 group-hover/title:opacity-100 text-[10px] shrink-0 self-start">✏️</span>
+                                {!readOnly && <span className="opacity-0 group-hover/title:opacity-100 text-[10px] shrink-0 self-start">✏️</span>}
                             </span>
                         )}
                     </div>
 
                     {/* Action Controls */}
-                    <div className="flex items-center gap-1">
+                    {!readOnly && (
+                        <div className="flex items-center gap-1">
                         {/* Alarm Badge / Button */}
                         <button
                             ref={alarmBtnRef}
@@ -1041,6 +1048,7 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                             <Pin className={`w-3.5 h-3.5 stroke-[2.2] ${note.isPinned ? 'rotate-45' : ''}`} />
                         </button>
                     </div>
+                    )}
                 </div>
 
                 {/* Floating Delete Confirmation Popover */}
@@ -1102,18 +1110,19 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                 <div className="p-3 flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col">
                     <div
                         ref={editableRef}
-                        contentEditable
+                        contentEditable={!readOnly}
                         suppressContentEditableWarning
-                        onKeyDown={handleEditableKeyDown}
-                        onInput={handleContentInput}
-                        onPaste={handlePaste}
+                        onKeyDown={readOnly ? undefined : handleEditableKeyDown}
+                        onInput={readOnly ? undefined : handleContentInput}
+                        onPaste={readOnly ? undefined : handlePaste}
                         onClick={handleEditableClick}
-                        data-placeholder="Write your note here..."
+                        data-placeholder={readOnly ? '' : "Write your note here..."}
                         className="note-content-editable flex-1 text-sm leading-relaxed outline-none min-h-full select-text"
                     />
                 </div>
 
                 {/* Rich Text Formatting Mini-Toolbar - Moved to bottom on mobile to avoid native OS text selection overlap */}
+                {!readOnly && (
                 <div
                     onMouseDown={(e) => e.preventDefault()}
                     className={`overflow-hidden transition-all duration-200 ease-out bg-black/10 text-black text-xs font-semibold ${isFocused ? 'max-h-24 opacity-100' : 'max-h-0 opacity-0 group-hover:max-h-24 group-hover:opacity-100 focus-within:max-h-24 focus-within:opacity-100'
@@ -1246,6 +1255,7 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                         </div>
                     </div>
                 </div>
+                )}
 
                 {/* Alarm Status Indicator Bar at Note Bottom */}
                 {note.reminderTime && (
@@ -1256,6 +1266,7 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                 )}
 
                 {/* Bottom Right Resize Handle */}
+                {!readOnly && (
                 <div
                     onMouseDown={handleResizeStart}
                     onTouchStart={handleResizeStart}
@@ -1267,6 +1278,7 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                         <line x1="3" y1="9" x2="9" y2="3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
                     </svg>
                 </div>
+                )}
             </div>
         </div>
     );

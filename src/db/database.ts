@@ -33,21 +33,30 @@ export async function seedDefaultNotesIfEmpty() {
     if (count === 0) {
         const now = Date.now();
 
-        // Calculate dynamic cluster centers based on user's current viewport display size
-        const cx = typeof window !== 'undefined' ? window.innerWidth / 2 : 683;
-        const cy = typeof window !== 'undefined' ? window.innerHeight / 2 : 384;
+        // Calculate dynamic layout based on user's current viewport display size
+        const vw = typeof window !== 'undefined' ? window.innerWidth : 1366;
+        const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
+        const isMobile = vw < 640;
+
+        const cx = vw / 2;
+        const cy = vh / 2;
+
+        const mobileNoteWidth = Math.min(300, Math.max(240, vw - 44));
+        const mobileCenterX = Math.round((vw - mobileNoteWidth) / 2);
+        const mobileStartY = 76;
+        const desktopStartY = Math.max(88, Math.round(cy - 250));
 
         await db.stickynotes.bulkAdd([
             {
-                text: "👋 Welcome to Screen Stickynote!\n\n• Drag notes anywhere on the infinite canvas\n• Use middle-click or Space + Drag to pan\n• Scroll mouse wheel to zoom in & out\n• PWA offline ready & tabs auto-synced!",
-                richTextHtml: "<h2><b>👋 Welcome to Screen Stickynote!</b></h2><ul><li>Drag notes anywhere on the infinite canvas</li><li>Use middle-click or <b>Space + Drag</b> to pan</li><li>Scroll mouse wheel to zoom in & out</li><li>PWA offline ready & tabs auto-synced!</li></ul>",
-                x: Math.round(cx - 335),
-                y: Math.round(cy - 280),
-                width: 320,
-                height: 280,
+                text: "👋 Welcome to Screen Stickynote!\n\n• Drag notes anywhere on the infinite canvas\n• Left-click & hold to pan the canvas\n• Scroll mouse wheel to zoom in & out\n• PWA offline ready & tabs auto-synced!",
+                richTextHtml: "<h2><b>👋 Welcome to Screen Stickynote!</b></h2><ul><li>Drag notes anywhere on the infinite canvas</li><li><b>Left-click &amp; hold</b> to pan the canvas</li><li>Scroll mouse wheel to zoom in &amp; out</li><li>PWA offline ready &amp; tabs auto-synced!</li></ul>",
+                x: isMobile ? mobileCenterX : Math.round(cx - 335),
+                y: isMobile ? mobileStartY : desktopStartY,
+                width: isMobile ? mobileNoteWidth : 320,
+                height: isMobile ? 275 : 280,
                 zIndex: 1,
                 color: 'canary',
-                rotation: 1.2,
+                rotation: isMobile ? 0.8 : 1.2,
                 isPinned: true,
                 reminderTime: null,
                 updatedAt: now
@@ -55,13 +64,13 @@ export async function seedDefaultNotesIfEmpty() {
             {
                 text: "⚡ Real-time Matrix & Alarms\n\n• Debounced 150ms position auto-save\n• 6 Vibrant SaaS color profiles\n• Set alarm reminders with desktop push alerts\n• Export/Import JSON backups in utility bar",
                 richTextHtml: "<h3><b>⚡ Real-time Matrix & Alarms</b></h3><ul><li>Debounced 150ms position auto-save</li><li>6 Vibrant SaaS color profiles</li><li>Set alarm reminders with desktop push alerts</li><li>Export/Import JSON backups in utility bar</li></ul>",
-                x: Math.round(cx + 25),
-                y: Math.round(cy - 240),
-                width: 310,
-                height: 270,
+                x: isMobile ? mobileCenterX : Math.round(cx + 25),
+                y: isMobile ? mobileStartY + 295 : desktopStartY + 36,
+                width: isMobile ? mobileNoteWidth : 310,
+                height: isMobile ? 265 : 270,
                 zIndex: 2,
                 color: 'mint',
-                rotation: -1.5,
+                rotation: isMobile ? -0.8 : -1.5,
                 isPinned: false,
                 reminderTime: null,
                 updatedAt: now + 1
@@ -69,13 +78,13 @@ export async function seedDefaultNotesIfEmpty() {
             {
                 text: "🚀 Feature Checklist:\n\n[x] 3D Post-It Curl Shadow\n[x] Rich-text Formatting\n[x] Multi-tab Sync\n[x] JSON Data Portability",
                 richTextHtml: "<h3><b>🚀 Feature Checklist</b></h3><ul class=\"checklist-list\"><li class=\"checked\"><b>3D Post-It Curl Shadow</b></li><li class=\"checked\"><b>Rich-text Formatting</b></li><li class=\"checked\"><b>Multi-tab Sync</b></li><li class=\"checked\"><b>JSON Data Portability</b></li></ul>",
-                x: Math.round(cx - 155),
-                y: Math.round(cy + 40),
-                width: 290,
-                height: 240,
+                x: isMobile ? mobileCenterX : Math.round(cx - 155),
+                y: isMobile ? mobileStartY + 580 : desktopStartY + 295,
+                width: isMobile ? mobileNoteWidth : 290,
+                height: isMobile ? 235 : 240,
                 zIndex: 3,
                 color: 'magenta',
-                rotation: 0.8,
+                rotation: isMobile ? 0.6 : 0.8,
                 isPinned: false,
                 reminderTime: null,
                 updatedAt: now + 2

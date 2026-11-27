@@ -16,15 +16,21 @@ import {
     Undo2,
     Redo2,
     Menu,
-    Info
+    Info,
+    Share2
 } from 'lucide-react';
 import type { StickyNote as StickyNoteType, BackupPayload, ColorPaletteId } from '../types/note';
+import type { CanvasSticker } from '../types/sticker';
+import type { SaveStatus } from '../hooks/useAutoSaveSync';
+import { SaveStatusBadge } from './SaveStatusBadge';
 import { COLOR_LIST, COLOR_PROFILES } from '../constants/palettes';
 import { db } from '../db/database';
 
 interface UtilityBarProps {
     transform?: { x: number; y: number; scale: number };
     notes: StickyNoteType[];
+    stickers?: CanvasSticker[];
+    readOnly?: boolean;
     searchQuery: string;
     onSearchChange: (query: string) => void;
     selectedColorFilter: ColorPaletteId | 'all';
@@ -38,6 +44,10 @@ interface UtilityBarProps {
     canUndo?: boolean;
     canRedo?: boolean;
     onReloadNotes: () => void;
+    onTrackSave?: <T>(operation: () => Promise<T>) => Promise<T>;
+    onShareLink?: () => Promise<void> | void;
+    saveStatus?: SaveStatus;
+    lastSavedAt?: number | null;
     notificationPermission: NotificationPermission;
     onRequestNotificationPermission: () => void;
     isAlarmEnabled: boolean;
@@ -49,6 +59,8 @@ interface UtilityBarProps {
 
 export const UtilityBar: React.FC<UtilityBarProps> = ({
     notes,
+    stickers = [],
+    readOnly = false,
     searchQuery,
     onSearchChange,
     selectedColorFilter,
@@ -59,6 +71,10 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
     canUndo = false,
     canRedo = false,
     onReloadNotes,
+    onTrackSave,
+    onShareLink,
+    saveStatus = 'saved',
+    lastSavedAt = null,
     notificationPermission,
     onRequestNotificationPermission,
     isAlarmEnabled,
@@ -194,7 +210,8 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
     // Download Local Backup (JSON Export)
     const handleExportBackup = async () => {
         try {
-            const allNotes = await db.stickynotes.toArray();
+            const exportNotes = readOnly ? notes : await db.stickynotes.toArray();
+            const exportStickers = readOnly ? stickers : await db.stickers.toArray();
             const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
 
             const payload: BackupPayload = {
@@ -202,9 +219,10 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
                     appName: 'Screen Stickynote',
                     appVersion: '1.0.0',
                     exportTimestamp: new Date().toISOString(),
-                    noteCount: allNotes.length,
+                    noteCount: exportNotes.length,
                 },
-                notes: allNotes,
+                notes: exportNotes,
+                ...(exportStickers.length > 0 ? { stickers: exportStickers } : {}),
             };
 
             const jsonString = JSON.stringify(payload, null, 2);
@@ -238,28 +256,50 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
                     throw new Error('Invalid JSON format: Missing "notes" array');
                 }
 
-                // Wipe current IndexedDB
-                await db.stickynotes.clear();
+                const saveImport = async () => {
+                    // Wipe current IndexedDB
+                    await db.stickynotes.clear();
 
-                const safeNotes: StickyNoteType[] = payload.notes.map((n, idx) => ({
-                    text: n.text || 'Imported Note',
-                    richTextHtml: n.richTextHtml || n.text || 'Imported Note',
-                    x: typeof n.x === 'number' ? n.x : 100 + (idx * 30),
-                    y: typeof n.y === 'number' ? n.y : 100 + (idx * 30),
-                    width: n.width || 300,
-                    height: n.height || 250,
-                    zIndex: n.zIndex || idx + 1,
-                    color: n.color || 'canary',
-                    rotation: typeof n.rotation === 'number' ? n.rotation : 0,
-                    isPinned: !!n.isPinned,
-                    reminderTime: n.reminderTime || null,
-                    isReminderTriggered: false,
-                    updatedAt: Date.now(),
-                }));
+                    const safeNotes: StickyNoteType[] = payload.notes.map((n, idx) => ({
+                        text: n.text || 'Imported Note',
+                        richTextHtml: n.richTextHtml || n.text || 'Imported Note',
+                        x: typeof n.x === 'number' ? n.x : 100 + (idx * 30),
+                        y: typeof n.y === 'number' ? n.y : 100 + (idx * 30),
+                        width: n.width || 300,
+                        height: n.height || 250,
+                        zIndex: n.zIndex || idx + 1,
+                        color: n.color || 'canary',
+                        rotation: typeof n.rotation === 'number' ? n.rotation : 0,
+                        isPinned: !!n.isPinned,
+                        reminderTime: n.reminderTime || null,
+                        isReminderTriggered: false,
+                        updatedAt: Date.now(),
+                    }));
 
-                await db.stickynotes.bulkAdd(safeNotes);
+                    await db.stickynotes.bulkAdd(safeNotes);
 
-                alert(`Successfully imported ${safeNotes.length} sticky notes!`);
+                    if (Array.isArray(payload.stickers)) {
+                        await db.stickers.clear();
+                        const safeStickers: CanvasSticker[] = payload.stickers.map((s, idx) => ({
+                            badgeType: s.badgeType || 'check',
+                            x: typeof s.x === 'number' ? s.x : 120 + (idx * 24),
+                            y: typeof s.y === 'number' ? s.y : 120 + (idx * 24),
+                            size: typeof s.size === 'number' ? s.size : 58,
+                            rotation: typeof s.rotation === 'number' ? s.rotation : 0,
+                            zIndex: s.zIndex || idx + 1,
+                            updatedAt: Date.now(),
+                        }));
+                        if (safeStickers.length > 0) {
+                            await db.stickers.bulkAdd(safeStickers);
+                        }
+                    }
+
+                    return safeNotes.length;
+                };
+
+                const importedCount = onTrackSave ? await onTrackSave(saveImport) : await saveImport();
+
+                alert(`Successfully imported ${importedCount} sticky notes!`);
                 onReloadNotes();
             } catch (err) {
                 alert('Failed to import backup: ' + (err as Error).message);
@@ -295,21 +335,30 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
             <div className="lg:hidden absolute top-0 left-0 right-0 z-[40] h-14 bg-slate-900/95 backdrop-blur-sm border-b border-slate-700/80 shadow-glass flex items-center justify-between px-3">
                 <button
                     onClick={() => setIsMobileMenuOpen(true)}
-                    className="p-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-200 transition-colors"
+                    className="p-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-200 transition-colors shrink-0"
                     aria-label="Open Mobile Menu"
                 >
                     <Menu className="w-5 h-5" />
                 </button>
-                <div className="flex items-center gap-2">
-                    <Sparkles className="w-5 h-5 text-amber-400" />
-                    <span className="font-bold text-lg tracking-tight text-white">Stickynote</span>
+                <div className="flex flex-col items-center justify-center gap-1.5 min-w-0 px-2">
+                    <div className="flex items-center gap-1.5">
+                        <Sparkles className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400 shrink-0" />
+                        <span className="font-bold text-base sm:text-lg tracking-tight text-white leading-none">Stickynote</span>
+                    </div>
+                    <SaveStatusBadge status={saveStatus} lastSavedAt={lastSavedAt} variant="inline" />
                 </div>
                 <button
                     onClick={() => {
+                        if (readOnly) return;
                         onAddNote();
                         if (window.innerWidth < 1024) setIsMobileMenuOpen(false);
                     }}
-                    className="h-8 px-3 bg-amber-500 rounded-xl text-slate-900 font-bold text-xs flex items-center shadow active:scale-95 transition-transform"
+                    disabled={readOnly}
+                    title={readOnly ? 'Read-only shared view' : 'Add Sticky Note'}
+                    className={`h-8 px-3 rounded-xl font-bold text-xs flex items-center shadow transition-transform shrink-0 ${readOnly
+                        ? 'bg-slate-800 text-slate-500 cursor-not-allowed opacity-60'
+                        : 'bg-amber-500 text-slate-900 active:scale-95'
+                        }`}
                 >
                     <Plus className="w-4 h-4 stroke-[3]" />
                 </button>
@@ -356,11 +405,13 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
                     <div className="flex items-center gap-2 lg:gap-1.5 shrink-0 w-full lg:w-auto" ref={newNoteDropdownRef}>
                         <div
                             className="relative flex-1 lg:flex-none"
-                            onMouseEnter={handleNewNoteMouseEnter}
-                            onMouseLeave={handleNewNoteMouseLeave}
+                            onMouseEnter={readOnly ? undefined : handleNewNoteMouseEnter}
+                            onMouseLeave={readOnly ? undefined : handleNewNoteMouseLeave}
                         >
                             <button
+                                disabled={readOnly}
                                 onClick={() => {
+                                    if (readOnly) return;
                                     if (!isNewNoteOpen && newNoteDropdownRef.current) {
                                         const rect = newNoteDropdownRef.current.getBoundingClientRect();
                                         setNewNotePos({
@@ -372,7 +423,11 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
                                     setIsFilterOpen(false);
                                     setIsPinnedOpen(false);
                                 }}
-                                className={`flex items-center justify-center gap-1 h-10 lg:h-8 w-full px-3 text-slate-950 font-bold text-xs rounded-xl shadow transition-all active:scale-95 ${isNewNoteOpen ? 'bg-amber-400' : 'bg-amber-500 hover:bg-amber-400'}`}
+                                title={readOnly ? 'Read-only shared view' : 'Create a new note'}
+                                className={`flex items-center justify-center gap-1 h-10 lg:h-8 w-full px-3 text-xs rounded-xl shadow transition-all ${readOnly
+                                    ? 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed opacity-50'
+                                    : `text-slate-950 font-bold active:scale-95 ${isNewNoteOpen ? 'bg-amber-400' : 'bg-amber-500 hover:bg-amber-400'}`
+                                    }`}
                             >
                                 <Plus className="w-4 h-4 stroke-[3] shrink-0" />
                                 <span className="whitespace-nowrap">New Note</span>
@@ -433,7 +488,9 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
 
                         <button
                             data-stickers-btn="true"
+                            disabled={readOnly}
                             onClick={(e) => {
+                                if (readOnly) return;
                                 e.stopPropagation();
                                 onToggleStickers();
                                 if (window.innerWidth < 1024) {
@@ -441,10 +498,12 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
                                 }
                             }}
                             onMouseDown={(e) => e.stopPropagation()}
-                            title="Open Buttons & Badges Panel"
-                            className={`flex items-center justify-center gap-2 lg:gap-1 h-10 lg:h-8 flex-1 lg:flex-none px-3 lg:px-2.5 text-xs rounded-xl border transition-all ${isStickersOpen
-                                ? 'bg-amber-500/20 text-amber-300 border-amber-500/50 shadow-sm'
-                                : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                            title={readOnly ? 'Read-only shared view' : 'Open Buttons & Badges Panel'}
+                            className={`flex items-center justify-center gap-2 lg:gap-1 h-10 lg:h-8 flex-1 lg:flex-none px-3 lg:px-2.5 text-xs rounded-xl border transition-all ${readOnly
+                                ? 'bg-slate-800 text-slate-500 border-slate-700 cursor-not-allowed opacity-50'
+                                : isStickersOpen
+                                    ? 'bg-amber-500/20 text-amber-300 border-amber-500/50 shadow-sm'
+                                    : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
                                 }`}
                         >
                             <span className="text-sm leading-none">🏷️</span>
@@ -666,7 +725,7 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
 
                     <div className="w-full h-[1px] lg:w-[1px] lg:h-5 bg-slate-700/80 lg:mx-1 shrink-0" />
 
-                    {/* Backup Download & Upload Buttons */}
+                    {/* Backup Download, Upload & Share Buttons */}
                     <div className="flex items-center gap-2 lg:gap-1 shrink-0 w-full lg:w-auto">
                         <button
                             onClick={handleExportBackup}
@@ -678,9 +737,13 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
                         </button>
 
                         <button
-                            onClick={() => fileInputRef.current?.click()}
-                            title="Upload / Sync JSON Backup"
-                            className="flex-1 lg:flex-none flex items-center justify-center gap-2 lg:gap-1 h-10 lg:h-8 px-3 lg:px-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs rounded-xl border border-slate-700 transition-colors"
+                            onClick={() => !readOnly && fileInputRef.current?.click()}
+                            disabled={readOnly}
+                            title={readOnly ? 'Exit shared view to import a backup' : 'Upload / Sync JSON Backup'}
+                            className={`flex-1 lg:flex-none flex items-center justify-center gap-2 lg:gap-1 h-10 lg:h-8 px-3 lg:px-2.5 bg-slate-800 text-xs rounded-xl border border-slate-700 transition-colors ${readOnly
+                                ? 'opacity-40 text-slate-500 cursor-not-allowed'
+                                : 'hover:bg-slate-700 text-slate-200'
+                                }`}
                         >
                             <Upload className="w-4 h-4 lg:w-3.5 lg:h-3.5 text-sky-400" />
                             <span className="inline lg:hidden md:inline lg:text-xs">Import</span>
@@ -692,6 +755,20 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
                             onChange={handleImportBackup}
                             className="hidden"
                         />
+
+                        {onShareLink && (
+                            <button
+                                onClick={() => {
+                                    onShareLink();
+                                    if (window.innerWidth < 1024) setIsMobileMenuOpen(false);
+                                }}
+                                title="Copy Shareable Read-Only Board Link"
+                                className="flex-1 lg:flex-none flex items-center justify-center gap-2 lg:gap-1 h-10 lg:h-8 px-3 lg:px-2 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-emerald-300 text-xs rounded-xl border border-slate-700 transition-colors active:scale-95"
+                            >
+                                <Share2 className="w-4 h-4 lg:w-3.5 lg:h-3.5 text-emerald-400" />
+                                <span className="inline lg:hidden text-xs">Share</span>
+                            </button>
+                        )}
                     </div>
 
                     <div className="w-full h-[1px] lg:w-[1px] lg:h-5 bg-slate-700/80 lg:mx-1 shrink-0" />
