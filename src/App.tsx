@@ -8,6 +8,7 @@ import type { StickerBadgeType } from './types/sticker';
 import { useCanvasPanZoom } from './hooks/useCanvasPanZoom';
 import { useAutoSaveSync } from './hooks/useAutoSaveSync';
 import { useIdle } from './hooks/useIdle';
+import { useOnboarding } from './hooks/useOnboarding';
 import { encodeSharedBoard, decodeSharedBoardFromHash, type DecodedSharedBoard } from './utils/shareBoard';
 import { Canvas } from './components/Canvas';
 import { UtilityBar } from './components/UtilityBar';
@@ -18,14 +19,51 @@ import { NotificationManager } from './components/NotificationManager';
 import { CookieConsent } from './components/CookieConsent';
 import { BackToTopButton } from './components/BackToTopButton';
 import { InteractiveStars } from './components/InteractiveStars';
+import { OnboardingGuide } from './components/OnboardingGuide';
 import { createPortal } from 'react-dom';
 import { ChevronDown } from 'lucide-react';
+
+function computeCenteredTransform(
+  notes: StickyNote[],
+  stickers: { x: number; y: number; size?: number }[]
+) {
+  const items = [
+    ...notes.map((n) => ({ x: n.x, y: n.y, w: n.width || 300, h: n.height || 250 })),
+    ...stickers.map((s) => ({ x: s.x, y: s.y, w: s.size || 58, h: s.size || 58 })),
+  ];
+  if (items.length === 0) {
+    return { x: 0, y: 0, scale: 1.0 };
+  }
+
+  const minX = Math.min(...items.map((i) => i.x));
+  const minY = Math.min(...items.map((i) => i.y));
+  const maxX = Math.max(...items.map((i) => i.x + i.w));
+  const maxY = Math.max(...items.map((i) => i.y + i.h));
+
+  const contentH = maxY - minY;
+  const centerX = (minX + maxX) / 2;
+
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const topInset = vw >= 1024 ? 72 : 62;
+  const bottomInset = 44;
+  const usableH = Math.max(160, vh - topInset - bottomInset);
+  const usableCenterY = topInset + usableH / 2;
+  const desiredTop = Math.max(topInset, usableCenterY - contentH / 2);
+
+  return {
+    x: Math.round(vw / 2 - centerX),
+    y: Math.round(desiredTop - minY),
+    scale: 1.0,
+  };
+}
 
 export function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedColorFilter, setSelectedColorFilter] = useState<ColorPaletteId | 'all'>('all');
   const [notificationPermission, setNotificationPermission] = useState<NotificationPermission>('default');
   const [isStickersOpen, setIsStickersOpen] = useState<boolean>(false);
+  const [isShortcutsOpen, setIsShortcutsOpen] = useState<boolean>(false);
   const [isAlarmEnabled, setIsAlarmEnabled] = useState<boolean>(() => {
     return localStorage.getItem('screenstickynote_alarms_enabled') !== 'false';
   });
@@ -48,14 +86,6 @@ export function App() {
       setToastShowUndo(false);
       toastTimerRef.current = null;
     }, durationMs);
-  }, []);
-
-  const handleToggleAlarm = useCallback(() => {
-    setIsAlarmEnabled((prev) => {
-      const next = !prev;
-      localStorage.setItem('screenstickynote_alarms_enabled', String(next));
-      return next;
-    });
   }, []);
 
   // Seed default notes on first app launch
@@ -118,6 +148,16 @@ export function App() {
   const isReadOnly = sharedPreview !== null;
   const activeNotes = sharedPreview ? sharedPreview.notes : rawNotes;
   const activeStickers = sharedPreview ? sharedPreview.stickers : rawStickers;
+  const onboarding = useOnboarding(isReadOnly);
+
+  const handleToggleAlarm = useCallback(() => {
+    setIsAlarmEnabled((prev) => {
+      const next = !prev;
+      localStorage.setItem('screenstickynote_alarms_enabled', String(next));
+      return next;
+    });
+    onboarding.completeStep('tryStickersOrAlarm');
+  }, [onboarding.completeStep]);
 
   // Load read-only shared board from URL hash (#share=...)
   useEffect(() => {
@@ -135,22 +175,8 @@ export function App() {
         setSharedPreview(decoded);
 
         // Center viewport on shared board items
-        const items = [
-          ...decoded.notes.map((n) => ({ x: n.x, y: n.y, w: n.width || 300, h: n.height || 250 })),
-          ...decoded.stickers.map((s) => ({ x: s.x, y: s.y, w: s.size || 58, h: s.size || 58 })),
-        ];
-        if (items.length > 0) {
-          const minX = Math.min(...items.map((i) => i.x));
-          const minY = Math.min(...items.map((i) => i.y));
-          const maxX = Math.max(...items.map((i) => i.x + i.w));
-          const maxY = Math.max(...items.map((i) => i.y + i.h));
-          const centerX = (minX + maxX) / 2;
-          const centerY = (minY + maxY) / 2;
-          setTransform({
-            x: Math.round(window.innerWidth / 2 - centerX),
-            y: Math.round(window.innerHeight / 2 - centerY),
-            scale: 1,
-          });
+        if (decoded.notes.length > 0 || decoded.stickers.length > 0) {
+          setTransform(computeCenteredTransform(decoded.notes, decoded.stickers));
         }
       } catch (err) {
         console.error('Failed to decode shared board link:', err);
@@ -164,8 +190,8 @@ export function App() {
     return () => window.removeEventListener('hashchange', loadFromHash);
   }, [setTransform, showToast]);
 
-  // Zen Mode Idle Tracker (Auto-hide UI after 3.5s of inactivity, disable if menus are open)
-  const isIdle = useIdle(3500, isStickersOpen || isReadOnly);
+  // Zen Mode Idle Tracker (Auto-hide UI after 3.5s of inactivity, disable if menus or onboarding are open)
+  const isIdle = useIdle(3500, isStickersOpen || isReadOnly || onboarding.isZenPaused || isShortcutsOpen);
 
   // Filter notes based on search query & color profile
   const filteredNotes = activeNotes.filter((note) => {
@@ -237,7 +263,8 @@ export function App() {
     };
 
     await trackAsyncSave(() => db.stickynotes.add(newNote));
-  }, [rawNotes, rawStickers, transform, trackAsyncSave]);
+    onboarding.completeStep('createNote');
+  }, [rawNotes, rawStickers, transform, trackAsyncSave, onboarding.completeStep]);
 
   const handleAddNoteAtPosition = useCallback(async (x: number, y: number) => {
     const maxZ = Math.max(0, ...rawNotes.map((n) => n.zIndex || 0), ...rawStickers.map((s) => s.zIndex || 0));
@@ -260,7 +287,8 @@ export function App() {
     };
 
     await trackAsyncSave(() => db.stickynotes.add(newNote));
-  }, [rawNotes, rawStickers, trackAsyncSave]);
+    onboarding.completeStep('createNote');
+  }, [rawNotes, rawStickers, trackAsyncSave, onboarding.completeStep]);
 
   // Sticker Handlers
   const handleAddSticker = useCallback(async (badgeType: StickerBadgeType) => {
@@ -285,7 +313,8 @@ export function App() {
       zIndex: maxZ + 1,
       updatedAt: Date.now(),
     }));
-  }, [rawNotes, rawStickers, transform, trackAsyncSave]);
+    onboarding.completeStep('tryStickersOrAlarm');
+  }, [rawNotes, rawStickers, transform, trackAsyncSave, onboarding.completeStep]);
 
   const handleUpdateStickerSpatial = useCallback(async (id: number, spatial: { x: number; y: number }) => {
     await trackAsyncSave(() => db.stickers.update(id, { ...spatial, updatedAt: Date.now() }));
@@ -455,10 +484,11 @@ export function App() {
       } else {
         showToast('Shareable read-only link copied to clipboard!');
       }
+      onboarding.completeStep('backupOrShare');
     } catch (err) {
       showToast(`Could not generate share link: ${(err as Error).message}`, false, 6000);
     }
-  }, [activeNotes, activeStickers, showToast]);
+  }, [activeNotes, activeStickers, showToast, onboarding.completeStep]);
 
   const handleCloneSharedToBoard = useCallback(async () => {
     if (!sharedPreview) return;
@@ -545,6 +575,41 @@ export function App() {
     handleBringToFront(id);
   }, [rawNotes, transform.scale, setTransform, handleBringToFront]);
 
+  const handleUpdateSpatialWithOnboarding = useCallback((id: number, spatial: Partial<StickyNote>) => {
+    saveSpatialDebounced(id, spatial);
+    onboarding.completeStep('moveOrStyleNote');
+  }, [saveSpatialDebounced, onboarding.completeStep]);
+
+  const handleUpdateTextWithOnboarding = useCallback((id: number, content: { text: string; richTextHtml: string }) => {
+    saveTextDebounced(id, content);
+    onboarding.completeStep('moveOrStyleNote');
+  }, [saveTextDebounced, onboarding.completeStep]);
+
+  const handleUpdateImmediateWithOnboarding = useCallback((id: number, changes: Partial<StickyNote>) => {
+    saveImmediate(id, changes);
+    if (changes.reminderTime) {
+      onboarding.completeStep('tryStickersOrAlarm');
+    } else {
+      onboarding.completeStep('moveOrStyleNote');
+    }
+  }, [saveImmediate, onboarding.completeStep]);
+
+  const handleToggleStickers = useCallback(() => {
+    setIsStickersOpen((prev) => {
+      const next = !prev;
+      if (next) onboarding.completeStep('tryStickersOrAlarm');
+      return next;
+    });
+  }, [onboarding.completeStep]);
+
+  const handleResetView = useCallback(() => {
+    if (activeNotes.length === 0 && activeStickers.length === 0) {
+      resetZoom();
+      return;
+    }
+    setTransform(computeCenteredTransform(activeNotes, activeStickers));
+  }, [activeNotes, activeStickers, resetZoom, setTransform]);
+
   return (
     <div className="flex flex-col w-full max-w-full overflow-x-hidden min-h-screen bg-slate-950 font-sans text-slate-100">
       <main className="relative w-full h-[100vh] overflow-hidden">
@@ -565,10 +630,11 @@ export function App() {
           canRedo={!isReadOnly && redoStack.length > 0}
           onZoomIn={zoomIn}
           onZoomOut={zoomOut}
-          onResetZoom={resetZoom}
+          onResetZoom={handleResetView}
           onReloadNotes={() => { }}
           onTrackSave={trackAsyncSave}
           onShareLink={handleShareLink}
+          onExportComplete={() => onboarding.completeStep('backupOrShare')}
           saveStatus={saveStatus}
           lastSavedAt={lastSavedAt}
           notificationPermission={notificationPermission}
@@ -576,7 +642,7 @@ export function App() {
           isAlarmEnabled={isAlarmEnabled}
           onToggleAlarm={handleToggleAlarm}
           isStickersOpen={isStickersOpen}
-          onToggleStickers={() => setIsStickersOpen((prev) => !prev)}
+          onToggleStickers={handleToggleStickers}
           isIdleHidden={isIdle}
         />
 
@@ -625,9 +691,9 @@ export function App() {
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
-          onUpdateSpatial={saveSpatialDebounced}
-          onUpdateText={saveTextDebounced}
-          onUpdateImmediate={saveImmediate}
+          onUpdateSpatial={handleUpdateSpatialWithOnboarding}
+          onUpdateText={handleUpdateTextWithOnboarding}
+          onUpdateImmediate={handleUpdateImmediateWithOnboarding}
           onDelete={handleDeleteNote}
           onBringToFront={handleBringToFront}
           onSendToBack={handleSendToBack}
@@ -637,6 +703,29 @@ export function App() {
           onBringStickerToFront={handleBringStickerToFrontReadOnlyAware}
           onSendStickerToBack={handleSendStickerToBack}
           isIdleHidden={isIdle}
+          onReplayTour={onboarding.replayOnboarding}
+          isShortcutsOpen={isShortcutsOpen}
+          onShortcutsOpenChange={setIsShortcutsOpen}
+        />
+
+        {/* First-Time User Experience (Quick-Start Checklist & Optional Spotlight Tour) */}
+        <OnboardingGuide
+          steps={onboarding.steps}
+          completedCount={onboarding.completedCount}
+          totalCount={onboarding.totalCount}
+          allStepsDone={onboarding.allStepsDone}
+          justCompletedAll={onboarding.justCompletedAll}
+          isVisible={onboarding.isVisible}
+          isTourOpen={onboarding.isTourOpen}
+          tourStepIndex={onboarding.tourStepIndex}
+          onSetTourStepIndex={onboarding.setTourStepIndex}
+          onDismiss={onboarding.dismiss}
+          onStartTour={onboarding.startTour}
+          onCloseTour={onboarding.closeTour}
+          onCompleteTour={() => {
+            onboarding.completeTour();
+            setIsShortcutsOpen(true);
+          }}
         />
 
         {/* Interactive MiniMap */}
@@ -644,7 +733,7 @@ export function App() {
           notes={activeNotes}
           transform={transform}
           onNavigate={(newX, newY) => setTransform((prev) => ({ ...prev, x: newX, y: newY }))}
-          onResetView={resetZoom}
+          onResetView={handleResetView}
           onZoomIn={zoomIn}
           onZoomOut={zoomOut}
           isIdleHidden={isIdle}

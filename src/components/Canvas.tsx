@@ -3,7 +3,7 @@ import { StickyNote } from './StickyNote';
 import { StickerBadgeItem } from './StickerBadgeItem';
 import type { StickyNote as StickyNoteType, CanvasTransform } from '../types/note';
 import type { CanvasSticker } from '../types/sticker';
-import { Plus, HelpCircle, Sparkles } from 'lucide-react';
+import { Plus, HelpCircle, Sparkles, Compass } from 'lucide-react';
 
 interface CanvasProps {
     notes: StickyNoteType[];
@@ -29,6 +29,9 @@ interface CanvasProps {
     onBringStickerToFront: (id: number) => void;
     onSendStickerToBack: (id: number) => void;
     isIdleHidden?: boolean;
+    onReplayTour?: () => void;
+    isShortcutsOpen?: boolean;
+    onShortcutsOpenChange?: (open: boolean) => void;
 }
 
 export const Canvas: React.FC<CanvasProps> = ({
@@ -55,9 +58,20 @@ export const Canvas: React.FC<CanvasProps> = ({
     onBringStickerToFront,
     onSendStickerToBack,
     isIdleHidden = false,
+    onReplayTour,
+    isShortcutsOpen,
+    onShortcutsOpenChange,
 }) => {
     const canvasRef = useRef<HTMLDivElement>(null);
-    const [showShortcuts, setShowShortcuts] = React.useState(false);
+    const [internalShowShortcuts, setInternalShowShortcuts] = React.useState(false);
+    const showShortcuts = isShortcutsOpen !== undefined ? isShortcutsOpen : internalShowShortcuts;
+    const setShowShortcuts = React.useCallback((next: boolean) => {
+        if (onShortcutsOpenChange) {
+            onShortcutsOpenChange(next);
+        } else {
+            setInternalShowShortcuts(next);
+        }
+    }, [onShortcutsOpenChange]);
     const [isMarqueeActive, setIsMarqueeActive] = React.useState(false);
     const marqueeStartRef = React.useRef({ x: 0, y: 0 });
     const [marqueeBox, setMarqueeBox] = React.useState<{ startX: number; startY: number; currentX: number; currentY: number } | null>(null);
@@ -137,7 +151,7 @@ export const Canvas: React.FC<CanvasProps> = ({
             window.removeEventListener('mousedown', handleOutsideClick);
             window.removeEventListener('touchstart', handleOutsideClick);
         };
-    }, [showShortcuts]);
+    }, [showShortcuts, setShowShortcuts]);
 
     // Background layout layering global shortcuts
     useEffect(() => {
@@ -169,7 +183,9 @@ export const Canvas: React.FC<CanvasProps> = ({
 
     // Pointer Down (Pan vs Marquee Select vs Add Note)
     const handleMouseDown = (e: React.MouseEvent) => {
-        if (showShortcuts) setShowShortcuts(false);
+        const targetNode = e.target as Node;
+        const isInsideShortcuts = shortcutsRef.current?.contains(targetNode) || helpButtonRef.current?.contains(targetNode);
+        if (showShortcuts && !isInsideShortcuts) setShowShortcuts(false);
 
         // Deselect all items if user clicks on the empty canvas background (left or right click)
         if (e.target === canvasRef.current) {
@@ -352,6 +368,8 @@ export const Canvas: React.FC<CanvasProps> = ({
             {/* Floating Keyboard Shortcuts Trigger Button */}
             <button
                 ref={helpButtonRef}
+                data-ftue="help-btn"
+                onMouseDown={(e) => e.stopPropagation()}
                 onClick={() => setShowShortcuts(!showShortcuts)}
                 title="Canvas Controls & Shortcuts"
                 className={`absolute bottom-4 left-4 z-40 p-1.5 sm:p-2.5 bg-slate-900/30 sm:bg-slate-900/90 text-slate-500 sm:text-slate-300 hover:text-amber-400 hover:bg-slate-900/90 rounded-2xl border border-slate-700/30 sm:border-slate-700/80 shadow-sm sm:shadow-lg backdrop-blur-sm sm:backdrop-blur-md transition-all duration-700 cursor-pointer active:scale-95 ${isIdleHidden ? 'opacity-0 translate-y-4 pointer-events-none' : 'opacity-100 translate-y-0'}`}
@@ -363,6 +381,7 @@ export const Canvas: React.FC<CanvasProps> = ({
             {showShortcuts && (
                 <div
                     ref={shortcutsRef}
+                    onMouseDown={(e) => e.stopPropagation()}
                     className="absolute bottom-16 left-4 z-50 bg-slate-900/95 text-slate-100 p-4 rounded-2xl border border-slate-700 shadow-2xl w-72 backdrop-blur-md animate-fade-in pointer-events-auto"
                 >
                     <h4 className="text-xs font-bold text-amber-400 uppercase tracking-wider mb-2 flex items-center gap-1.5">
@@ -390,6 +409,18 @@ export const Canvas: React.FC<CanvasProps> = ({
                             <span className="text-amber-300">Click Any Note</span>
                         </li>
                     </ul>
+                    {onReplayTour && !readOnly && (
+                        <button
+                            onClick={() => {
+                                setShowShortcuts(false);
+                                onReplayTour();
+                            }}
+                            className="mt-3 w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-xs font-semibold transition-colors cursor-pointer"
+                        >
+                            <Compass className="w-3.5 h-3.5" />
+                            <span>Replay Quick Tour</span>
+                        </button>
+                    )}
                 </div>
             )}
         </div>

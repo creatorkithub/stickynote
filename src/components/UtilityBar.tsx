@@ -46,6 +46,7 @@ interface UtilityBarProps {
     onReloadNotes: () => void;
     onTrackSave?: <T>(operation: () => Promise<T>) => Promise<T>;
     onShareLink?: () => Promise<void> | void;
+    onExportComplete?: () => void;
     saveStatus?: SaveStatus;
     lastSavedAt?: number | null;
     notificationPermission: NotificationPermission;
@@ -73,6 +74,7 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
     onReloadNotes,
     onTrackSave,
     onShareLink,
+    onExportComplete,
     saveStatus = 'saved',
     lastSavedAt = null,
     notificationPermission,
@@ -236,6 +238,7 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
             a.click();
             document.body.removeChild(a);
             URL.revokeObjectURL(url);
+            onExportComplete?.();
         } catch (err) {
             alert('Failed to export backup: ' + (err as Error).message);
         }
@@ -334,6 +337,7 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
             {/* Mobile Top App Bar */}
             <div className="lg:hidden absolute top-0 left-0 right-0 z-[40] h-14 bg-slate-900/95 backdrop-blur-sm border-b border-slate-700/80 shadow-glass flex items-center justify-between px-3">
                 <button
+                    data-ftue="mobile-menu-btn"
                     onClick={() => setIsMobileMenuOpen(true)}
                     className="p-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-200 transition-colors shrink-0"
                     aria-label="Open Mobile Menu"
@@ -348,6 +352,7 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
                     <SaveStatusBadge status={saveStatus} lastSavedAt={lastSavedAt} variant="inline" />
                 </div>
                 <button
+                    data-ftue="mobile-add-note"
                     onClick={() => {
                         if (readOnly) return;
                         onAddNote();
@@ -404,6 +409,7 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
                     {/* Add Note Dropdown */}
                     <div className="flex items-center gap-2 lg:gap-1.5 shrink-0 w-full lg:w-auto" ref={newNoteDropdownRef}>
                         <div
+                            data-ftue="new-note"
                             className="relative flex-1 lg:flex-none"
                             onMouseEnter={readOnly ? undefined : handleNewNoteMouseEnter}
                             onMouseLeave={readOnly ? undefined : handleNewNoteMouseLeave}
@@ -488,6 +494,7 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
 
                         <button
                             data-stickers-btn="true"
+                            data-ftue="stickers"
                             disabled={readOnly}
                             onClick={(e) => {
                                 if (readOnly) return;
@@ -726,7 +733,7 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
                     <div className="w-full h-[1px] lg:w-[1px] lg:h-5 bg-slate-700/80 lg:mx-1 shrink-0" />
 
                     {/* Backup Download, Upload & Share Buttons */}
-                    <div className="flex items-center gap-2 lg:gap-1 shrink-0 w-full lg:w-auto">
+                    <div data-ftue="backup-share" className="flex items-center gap-2 lg:gap-1 shrink-0 w-full lg:w-auto">
                         <button
                             onClick={handleExportBackup}
                             title="Download JSON Backup (Save notes)"

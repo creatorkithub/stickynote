@@ -17,10 +17,25 @@ export const MiniMap: React.FC<MiniMapProps> = ({ notes, transform, onNavigate, 
     const isDraggingRef = React.useRef(false);
     const mapRef = React.useRef<HTMLDivElement>(null);
 
-    const minX = Math.min(-1000, ...notes.map(n => n.x - 200));
-    const maxX = Math.max(2000, ...notes.map(n => n.x + n.width + 200));
-    const minY = Math.min(-1000, ...notes.map(n => n.y - 200));
-    const maxY = Math.max(2000, ...notes.map(n => n.y + n.height + 200));
+    const defaultCenterX = typeof window !== 'undefined' ? window.innerWidth / 2 : 500;
+    const defaultCenterY = typeof window !== 'undefined' ? window.innerHeight / 2 : 500;
+
+    const notesMinX = notes.length > 0 ? Math.min(...notes.map(n => n.x)) : defaultCenterX;
+    const notesMaxX = notes.length > 0 ? Math.max(...notes.map(n => n.x + n.width)) : defaultCenterX;
+    const notesMinY = notes.length > 0 ? Math.min(...notes.map(n => n.y)) : defaultCenterY;
+    const notesMaxY = notes.length > 0 ? Math.max(...notes.map(n => n.y + n.height)) : defaultCenterY;
+
+    const notesCenterX = (notesMinX + notesMaxX) / 2;
+    const notesCenterY = (notesMinY + notesMaxY) / 2;
+
+    // Symmetric bounds centered around all notes (3:2 ratio matches 180x120 minimap)
+    const halfSpanX = Math.max(1500, (notesMaxX - notesMinX) / 2 + 400);
+    const halfSpanY = Math.max(1000, (notesMaxY - notesMinY) / 2 + 400);
+
+    const minX = notesCenterX - halfSpanX;
+    const maxX = notesCenterX + halfSpanX;
+    const minY = notesCenterY - halfSpanY;
+    const maxY = notesCenterY + halfSpanY;
 
     const mapWidth = Math.max(1, maxX - minX);
     const mapHeight = Math.max(1, maxY - minY);
@@ -77,7 +92,10 @@ export const MiniMap: React.FC<MiniMapProps> = ({ notes, transform, onNavigate, 
     };
 
     return (
-        <div className={`absolute bottom-4 right-4 z-40 flex-col items-end gap-1.5 text-slate-100 hidden sm:flex transition-all duration-700 ease-out ${isIdleHidden ? 'opacity-0 translate-y-4 pointer-events-none' : 'opacity-100 translate-y-0'}`}>
+        <div
+            data-ftue="minimap"
+            className={`absolute bottom-4 right-4 z-40 flex-col items-end gap-1.5 text-slate-100 hidden sm:flex transition-all duration-700 ease-out ${isIdleHidden ? 'opacity-0 translate-y-4 pointer-events-none' : 'opacity-100 translate-y-0'}`}
+        >
             {/* Bottom Right Floating Zoom Pill Bar */}
             <div className="flex items-center gap-1 bg-slate-900/90 backdrop-blur-md px-2 py-1 rounded-xl border border-slate-700/80 shadow-2xl">
                 {onZoomOut && (
@@ -168,8 +186,8 @@ export const MiniMap: React.FC<MiniMapProps> = ({ notes, transform, onNavigate, 
                     <div
                         style={{
                             transform: `translate3d(${Math.round(viewportX)}px, ${Math.round(viewportY)}px, 0)`,
-                            width: `${Math.min(MINI_WIDTH, viewportW)}px`,
-                            height: `${Math.min(MINI_HEIGHT, viewportH)}px`,
+                            width: `${Math.round(Math.min(MINI_WIDTH, viewportW))}px`,
+                            height: `${Math.round(Math.min(MINI_HEIGHT, viewportH))}px`,
                             willChange: 'transform',
                         }}
                         className="absolute top-0 left-0 border-2 border-amber-400/90 bg-amber-400/10 rounded shadow-sm pointer-events-none transition-transform duration-75 ease-out"
