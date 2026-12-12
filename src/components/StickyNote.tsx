@@ -1,5 +1,5 @@
 /* eslint-disable react-hooks/exhaustive-deps */
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import {
     Pin,
     Palette,
@@ -17,7 +17,11 @@ import {
     CheckSquare,
     Highlighter,
     Mic,
-    Upload
+    Upload,
+    Copy,
+    ChevronUp,
+    ChevronDown,
+    ExternalLink
 } from 'lucide-react';
 import type { StickyNote as StickyNoteType, ColorPaletteId } from '../types/note';
 import { COLOR_PROFILES, COLOR_LIST } from '../constants/palettes';
@@ -27,12 +31,15 @@ interface StickyNoteProps {
     canvasScale: number;
     isSelected?: boolean;
     readOnly?: boolean;
+    snapGridSize?: number;
     onUpdateSpatial: (id: number, spatial: Partial<StickyNoteType>) => void;
     onUpdateText: (id: number, content: { text: string; richTextHtml: string }) => void;
     onUpdateImmediate: (id: number, changes: Partial<StickyNoteType>) => void;
     onDelete: (id: number) => void;
     onBringToFront: (id: number) => void;
     onSendToBack?: (id: number) => void;
+    onDuplicate?: (id: number) => void;
+    onDragMove?: (id: number, pos: { x: number; y: number } | null) => void;
 }
 
 export const StickyNote: React.FC<StickyNoteProps> = ({
@@ -40,12 +47,15 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
     canvasScale,
     isSelected = false,
     readOnly = false,
+    snapGridSize = 0,
     onUpdateSpatial,
     onUpdateText,
     onUpdateImmediate,
     onDelete,
     onBringToFront,
     onSendToBack,
+    onDuplicate,
+    onDragMove,
 }) => {
     const [isDragging, setIsDragging] = useState(false);
     const [isResizing, setIsResizing] = useState(false);
@@ -62,6 +72,8 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
     const [titleInput, setTitleInput] = useState(note.title || '');
     const [isRecording, setIsRecording] = useState(false);
     const [showAudioMenu, setShowAudioMenu] = useState(false);
+    const [isLockFeedback, setIsLockFeedback] = useState(false);
+    const lockFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const mediaRecorderRef = useRef<MediaRecorder | null>(null);
     const audioChunksRef = useRef<BlobPart[]>([]);
 
@@ -88,19 +100,31 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                 } else if (e.key === '[') {
                     e.preventDefault();
                     if (onSendToBack) onSendToBack(note.id!);
+                } else if (e.key.toLowerCase() === 'd' && !readOnly && onDuplicate) {
+                    e.preventDefault();
+                    onDuplicate(note.id!);
                 }
             }
         };
 
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [isFocused, note.id, onBringToFront, onSendToBack]);
+    }, [isFocused, note.id, readOnly, onBringToFront, onSendToBack, onDuplicate]);
+
+    const startEditingTitle = () => {
+        const isDefault = !note.title || note.title === 'POST-IT';
+        setTitleInput(isDefault ? '' : note.title!);
+        setIsEditingTitle(true);
+    };
 
     const handleSaveTitle = () => {
-        const defaultTitle = note.isPinned ? 'PINNED' : 'POST-IT';
-        const finalTitle = titleInput.trim() || defaultTitle;
+        const trimmed = titleInput.trim();
+        const currentTitle = note.title || 'POST-IT';
+        const finalTitle = trimmed || 'POST-IT';
         setTitleInput(finalTitle);
-        onUpdateImmediate(note.id!, { title: finalTitle });
+        if (finalTitle !== currentTitle) {
+            onUpdateImmediate(note.id!, { title: finalTitle });
+        }
         setIsEditingTitle(false);
     };
 
@@ -297,7 +321,27 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                     };
                     reader.readAsDataURL(file);
                 }
+                return;
             }
+        }
+
+        // Linkify pasted plain-text URLs so they stay clickable
+        const plainText = e.clipboardData.getData('text/plain');
+        if (plainText && /https?:\/\/[^\s<>"'`]+/i.test(plainText)) {
+            e.preventDefault();
+            const escaped = plainText
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;');
+            const htmlWithLinks = escaped
+                .replace(/(https?:\/\/[^\s<>"'`]+)/gi, (rawUrl) => {
+                    const cleanUrl = rawUrl.replace(/[),.;!?]+$/, '');
+                    const trailing = rawUrl.slice(cleanUrl.length);
+                    return `<a href="${cleanUrl}" target="_blank" rel="noopener noreferrer" class="note-link">${cleanUrl}</a>${trailing}`;
+                })
+                .replace(/\r?\n/g, '<br>');
+            document.execCommand('insertHTML', false, htmlWithLinks);
+            handleContentInput();
         }
     };
 
@@ -362,9 +406,15 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                     const plainText = editableRef.current.innerText;
                     onUpdateText(note.id!, { text: plainText, richTextHtml: richHtml });
                 }
+            } else if (
+                document.activeElement !== editableRef.current &&
+                editableRef.current.innerHTML !== note.richTextHtml
+            ) {
+                // Keep DOM in sync on external updates (Undo/Redo, unfold, or cross-tab sync)
+                editableRef.current.innerHTML = note.richTextHtml;
             }
         }
-    }, [note.id, note.richTextHtml]);
+    }, [note.id, note.richTextHtml, note.isCollapsed]);
 
     // DRAG LOGIC (Header bar)
     const longPressTimeoutRef = useRef<number | null>(null);
@@ -383,6 +433,9 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
         currentPosRef.current = { x: startX, y: startY };
         setLocalPos({ x: startX, y: startY });
         setIsDragging(true);
+        if (note.id !== undefined) {
+            onDragMove?.(note.id, { x: startX, y: startY });
+        }
 
         dragStartRef.current = {
             x: clientX,
@@ -392,15 +445,42 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
         };
     };
 
-    const handleDragStart = (e: React.MouseEvent | React.TouchEvent) => {
-        if (readOnly || note.isPinned) return;
+    const triggerLockedFeedback = useCallback(() => {
+        if (lockFeedbackTimerRef.current) clearTimeout(lockFeedbackTimerRef.current);
+        setIsLockFeedback(false);
+        requestAnimationFrame(() => {
+            setIsLockFeedback(true);
+            lockFeedbackTimerRef.current = setTimeout(() => {
+                setIsLockFeedback(false);
+                lockFeedbackTimerRef.current = null;
+            }, 950);
+        });
+    }, []);
 
-        e.stopPropagation();
+    useEffect(() => {
+        return () => {
+            if (lockFeedbackTimerRef.current) clearTimeout(lockFeedbackTimerRef.current);
+        };
+    }, []);
+
+    const handleDragStart = (e: React.MouseEvent | React.TouchEvent) => {
+        if (readOnly) return;
+        if (note.isPinned) {
+            if ('touches' in e && (e as React.TouchEvent).touches.length > 1) return;
+            e.stopPropagation();
+            onBringToFront(note.id!);
+            triggerLockedFeedback();
+            return;
+        }
 
         const isTouch = 'touches' in e;
         if (isTouch) {
             const touchE = e as React.TouchEvent;
-            if (touchE.touches.length > 1) return;
+            if (touchE.touches.length > 1) {
+                clearLongPress();
+                return;
+            }
+            e.stopPropagation();
 
             const clientX = touchE.touches[0].clientX;
             const clientY = touchE.touches[0].clientY;
@@ -416,6 +496,7 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                 longPressTimeoutRef.current = null;
             }, 400); // 400ms for long press
         } else {
+            e.stopPropagation();
             onBringToFront(note.id!);
             const mouseE = e as React.MouseEvent;
             initiateDrag(mouseE.clientX, mouseE.clientY);
@@ -423,6 +504,10 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
     };
 
     const handleHeaderTouchMove = (e: React.TouchEvent) => {
+        if (e.touches.length > 1) {
+            clearLongPress();
+            return;
+        }
         if (longPressTimeoutRef.current && touchStartPosRef.current) {
             const touch = e.touches[0];
             const dx = touch.clientX - touchStartPosRef.current.x;
@@ -449,8 +534,10 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
         const deltaX = (clientX - dragStartRef.current.x) / canvasScale;
         const deltaY = (clientY - dragStartRef.current.y) / canvasScale;
 
-        const newX = Math.round(dragStartRef.current.noteX + deltaX);
-        const newY = Math.round(dragStartRef.current.noteY + deltaY);
+        const rawX = dragStartRef.current.noteX + deltaX;
+        const rawY = dragStartRef.current.noteY + deltaY;
+        const newX = snapGridSize > 0 ? Math.round(rawX / snapGridSize) * snapGridSize : Math.round(rawX);
+        const newY = snapGridSize > 0 ? Math.round(rawY / snapGridSize) * snapGridSize : Math.round(rawY);
 
         currentPosRef.current = { x: newX, y: newY };
 
@@ -458,9 +545,12 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
             rAFRef.current = requestAnimationFrame(() => {
                 rAFRef.current = null;
                 setLocalPos({ x: currentPosRef.current.x, y: currentPosRef.current.y });
+                if (note.id !== undefined) {
+                    onDragMove?.(note.id, { x: currentPosRef.current.x, y: currentPosRef.current.y });
+                }
             });
         }
-    }, [isDragging, canvasScale]);
+    }, [isDragging, canvasScale, snapGridSize, note.id, onDragMove]);
 
     const handleDragEnd = useCallback(() => {
         if (!isDragging) return;
@@ -471,8 +561,11 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
         setIsDragging(false);
         isDraggingRef.current = false;
         setLocalPos({ x: currentPosRef.current.x, y: currentPosRef.current.y });
+        if (note.id !== undefined) {
+            onDragMove?.(note.id, null);
+        }
         onUpdateSpatial(note.id!, { x: currentPosRef.current.x, y: currentPosRef.current.y });
-    }, [isDragging, note.id, onUpdateSpatial]);
+    }, [isDragging, note.id, onDragMove, onUpdateSpatial]);
 
     // RESIZE LOGIC (Bottom-right handle)
     const resizeRAFRef = useRef<number | null>(null);
@@ -509,8 +602,12 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
         const deltaX = (clientX - resizeStartRef.current.x) / canvasScale;
         const deltaY = (clientY - resizeStartRef.current.y) / canvasScale;
 
-        const newWidth = Math.max(220, Math.round(resizeStartRef.current.width + deltaX));
-        const newHeight = Math.max(160, Math.round(resizeStartRef.current.height + deltaY));
+        const rawWidth = resizeStartRef.current.width + deltaX;
+        const rawHeight = resizeStartRef.current.height + deltaY;
+        const snappedW = snapGridSize > 0 ? Math.round(rawWidth / snapGridSize) * snapGridSize : Math.round(rawWidth);
+        const snappedH = snapGridSize > 0 ? Math.round(rawHeight / snapGridSize) * snapGridSize : Math.round(rawHeight);
+        const newWidth = Math.max(220, snappedW);
+        const newHeight = Math.max(160, snappedH);
 
         currentSizeRef.current = { width: newWidth, height: newHeight };
 
@@ -520,7 +617,7 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                 setLocalSize({ width: currentSizeRef.current.width, height: currentSizeRef.current.height });
             });
         }
-    }, [canvasScale]);
+    }, [canvasScale, snapGridSize]);
 
     const handleResizeEnd = useCallback(() => {
         if (!isResizingRef.current) return;
@@ -608,10 +705,18 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
         };
     }, [isResizing]);
 
-    // Virtual Checkbox Click Interceptor mapping HTML native DOM lists to pure CSS pseudo-states!
+    // Virtual Checkbox Click Interceptor & Link Click Handler
     const handleEditableClick = (e: React.MouseEvent<HTMLDivElement>) => {
-        if (readOnly) return;
         const target = e.target as HTMLElement;
+        const anchor = target.closest('a') as HTMLAnchorElement | null;
+        if (anchor && anchor.href && (readOnly || e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            e.stopPropagation();
+            window.open(anchor.href, '_blank', 'noopener,noreferrer');
+            return;
+        }
+
+        if (readOnly) return;
 
         // Media Delete Button Intercept
         const deleteBtn = target.closest('.delete-media-btn');
@@ -773,6 +878,22 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
 
     const isAlarmDue = note.reminderTime && new Date(note.reminderTime).getTime() <= Date.now();
 
+    const detectedUrls = useMemo(() => {
+        if (!note.text) return [];
+        const matches = note.text.match(/https?:\/\/[^\s<>"'`]+/gi) || [];
+        const cleaned = matches
+            .map((raw) => raw.replace(/[),.;!?]+$/, ''))
+            .filter((candidate) => {
+                try {
+                    const parsed = new URL(candidate);
+                    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+                } catch {
+                    return false;
+                }
+            });
+        return Array.from(new Set(cleaned)).slice(0, 3);
+    }, [note.text]);
+
     const currentX = localPos.x;
     const currentY = localPos.y;
     const currentW = isResizing ? localSize.width : note.width;
@@ -781,6 +902,7 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
     return (
         <div
             ref={noteRef}
+            data-sticky-note="true"
             onClick={() => {
                 onBringToFront(note.id!);
                 setIsFocused(true);
@@ -790,6 +912,10 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                 setIsFocused(true);
             }}
             onTouchStart={(e) => {
+                if (e.touches.length > 1) {
+                    clearLongPress();
+                    return;
+                }
                 e.stopPropagation();
                 setIsFocused(true);
             }}
@@ -799,7 +925,7 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
             style={{
                 transform: `translate(${Math.round(currentX)}px, ${Math.round(currentY)}px) rotate(${note.rotation}deg)`,
                 width: `${currentW}px`,
-                height: `${currentH}px`,
+                height: note.isCollapsed ? 'auto' : `${currentH}px`,
                 zIndex: note.zIndex,
                 backgroundColor: colorProfile.bgHex,
                 color: colorProfile.textHex,
@@ -946,7 +1072,7 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
             )}
 
             {/* Inner Content Wrapper (Clips content inside note boundaries) */}
-            <div className="w-full h-full rounded-[5px] flex flex-col overflow-hidden relative">
+            <div className={`w-full h-full rounded-[5px] flex flex-col overflow-hidden relative ${isLockFeedback ? 'animate-locked-nudge' : ''}`}>
 
                 {/* Top Header Drag Bar */}
                 <div
@@ -956,44 +1082,80 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                     onTouchEnd={handleHeaderTouchEnd}
                     onTouchCancel={handleHeaderTouchEnd}
                     style={{ backgroundColor: colorProfile.headerHex }}
-                    className={`min-h-[36px] px-3 py-1 rounded-t-[5px] flex items-center justify-between border-b border-black/10 ${readOnly || note.isPinned ? 'cursor-default' : 'cursor-move'}`}
+                    className={`min-h-[36px] px-3 py-1 rounded-t-[5px] flex items-center justify-between border-b border-black/10 ${readOnly ? 'cursor-default' : note.isPinned ? 'cursor-not-allowed' : 'cursor-move'}`}
                 >
                     <div className="flex items-center gap-1.5 opacity-100 min-w-0 flex-1 py-0.5">
-                        <GripHorizontal className="w-4 h-4 text-black/80 stroke-[2.2] shrink-0 self-center" />
+                        {note.isPinned ? (
+                            <span
+                                title="Locked in place — click Pin to unlock"
+                                aria-label="Pinned note (dragging locked)"
+                                className={`inline-flex items-center justify-center w-5 h-5 rounded-md border shrink-0 self-center transition-all duration-200 ${isLockFeedback
+                                    ? 'bg-slate-900 text-amber-300 border-amber-300 ring-2 ring-amber-300/90 shadow-[0_0_12px_rgba(251,191,36,0.9)] scale-110'
+                                    : 'bg-black/15 border-black/15 shadow-inner text-slate-900'
+                                    }`}
+                            >
+                                <svg
+                                    viewBox="0 0 24 24"
+                                    className="w-3.5 h-3.5"
+                                    aria-hidden="true"
+                                >
+                                    <path
+                                        d="M7.5 10V7.5a4.5 4.5 0 0 1 9 0V10"
+                                        fill="none"
+                                        stroke="currentColor"
+                                        strokeWidth="2.6"
+                                        strokeLinecap="round"
+                                    />
+                                    <path
+                                        fill="currentColor"
+                                        fillRule="evenodd"
+                                        clipRule="evenodd"
+                                        d="M6.5 10h11A2.5 2.5 0 0 1 20 12.5v6a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 18.5v-6A2.5 2.5 0 0 1 6.5 10zm5.5 3.3a1.6 1.6 0 0 0-.8 2.98v1.47a.8.8 0 0 0 1.6 0v-1.47A1.6 1.6 0 0 0 12 13.3z"
+                                    />
+                                </svg>
+                            </span>
+                        ) : (
+                            <GripHorizontal className="w-4 h-4 text-black/80 stroke-[2.2] shrink-0 self-center" />
+                        )}
                         {isEditingTitle && !readOnly ? (
                             <textarea
                                 rows={1}
                                 value={titleInput}
+                                placeholder="POST-IT"
                                 onChange={(e) => setTitleInput(e.target.value)}
+                                onFocus={(e) => e.currentTarget.select()}
                                 onKeyDown={(e) => {
                                     if (e.key === 'Enter' && !e.shiftKey) {
                                         e.preventDefault();
                                         handleSaveTitle();
                                     }
-                                    if (e.key === 'Escape') setIsEditingTitle(false);
+                                    if (e.key === 'Escape') {
+                                        setTitleInput(note.title || '');
+                                        setIsEditingTitle(false);
+                                    }
                                 }}
                                 onBlur={handleSaveTitle}
                                 autoFocus
                                 onMouseDown={(e) => e.stopPropagation()}
                                 onClick={(e) => e.stopPropagation()}
-                                className="bg-white/90 border border-black/40 rounded px-1.5 py-0.5 text-xs font-black uppercase tracking-wider text-black outline-none w-full resize-none whitespace-pre-wrap break-words overflow-hidden shadow-inner leading-tight"
+                                className="bg-white/90 border border-black/40 rounded px-1.5 py-0.5 text-xs font-black uppercase tracking-wider text-black placeholder:text-black/40 outline-none w-full resize-none whitespace-pre-wrap break-words overflow-hidden shadow-inner leading-tight"
                             />
                         ) : (
                             <span
                                 onClick={(e) => {
                                     if (readOnly) return;
                                     e.stopPropagation();
-                                    setIsEditingTitle(true);
+                                    startEditingTitle();
                                 }}
                                 onDoubleClick={(e) => {
                                     if (readOnly) return;
                                     e.stopPropagation();
-                                    setIsEditingTitle(true);
+                                    startEditingTitle();
                                 }}
                                 title={readOnly ? undefined : "Click to edit header title"}
                                 className={`text-xs font-bold uppercase tracking-wider text-slate-900 px-1 py-0.5 rounded transition-colors border border-transparent flex items-center gap-1 break-words whitespace-normal leading-tight group/title ${readOnly ? '' : 'hover:bg-black/10 cursor-pointer hover:border-black/20'}`}
                             >
-                                <span className="break-words line-clamp-2">{note.title || (note.isPinned ? 'PINNED' : 'POST-IT')}</span>
+                                <span className="break-words line-clamp-2">{note.title || 'POST-IT'}</span>
                                 {!readOnly && <span className="opacity-0 group-hover/title:opacity-100 text-[10px] shrink-0 self-start">✏️</span>}
                             </span>
                         )}
@@ -1035,18 +1197,67 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                             <Palette className="w-3.5 h-3.5 stroke-[2.2]" />
                         </button>
 
-                        {/* Pin Button */}
+                        {/* Duplicate Button */}
+                        {onDuplicate && (
+                            <button
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    onDuplicate(note.id!);
+                                }}
+                                title="Duplicate Note (Ctrl+D)"
+                                className="p-1 rounded text-black/75 hover:text-black hover:bg-black/10 transition-colors"
+                            >
+                                <Copy className="w-3.5 h-3.5 stroke-[2.2]" />
+                            </button>
+                        )}
+
+                        {/* Collapse / Fold Button */}
                         <button
                             onClick={(e) => {
                                 e.stopPropagation();
-                                onUpdateImmediate(note.id!, { isPinned: !note.isPinned });
+                                onUpdateImmediate(note.id!, { isCollapsed: !note.isCollapsed });
                             }}
-                            title={note.isPinned ? "Unpin Note" : "Pin Note"}
-                            className={`p-1 rounded transition-colors ${note.isPinned ? 'text-black fill-black/20 bg-black/15 shadow-inner' : 'text-black/80 hover:text-black hover:bg-black/10'
-                                }`}
+                            title={note.isCollapsed ? "Expand Note" : "Fold Note"}
+                            className="p-1 rounded text-black/75 hover:text-black hover:bg-black/10 transition-colors"
                         >
-                            <Pin className={`w-3.5 h-3.5 stroke-[2.2] ${note.isPinned ? 'rotate-45' : ''}`} />
+                            {note.isCollapsed ? (
+                                <ChevronDown className="w-3.5 h-3.5 stroke-[2.4]" />
+                            ) : (
+                                <ChevronUp className="w-3.5 h-3.5 stroke-[2.4]" />
+                            )}
                         </button>
+
+                        {/* Pin Button */}
+                        <div className="relative">
+                            <button
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    const nextPinned = !note.isPinned;
+                                    if (lockFeedbackTimerRef.current) clearTimeout(lockFeedbackTimerRef.current);
+                                    setIsLockFeedback(false);
+                                    if (!nextPinned && note.title === 'PINNED') {
+                                        setTitleInput('POST-IT');
+                                        onUpdateImmediate(note.id!, { isPinned: false, title: 'POST-IT' });
+                                    } else {
+                                        onUpdateImmediate(note.id!, { isPinned: nextPinned });
+                                    }
+                                }}
+                                title={note.isPinned ? "Unpin Note" : "Pin Note"}
+                                className={`p-1 rounded transition-all duration-200 ${isLockFeedback && note.isPinned
+                                    ? 'bg-slate-900 text-amber-300 ring-2 ring-amber-300/90 shadow-[0_0_14px_rgba(251,191,36,0.95)] scale-110'
+                                    : note.isPinned
+                                        ? 'text-black fill-black/20 bg-black/15 shadow-inner'
+                                        : 'text-black/80 hover:text-black hover:bg-black/10'
+                                    }`}
+                            >
+                                <Pin className={`w-3.5 h-3.5 stroke-[2.2] ${note.isPinned ? 'rotate-45' : ''}`} />
+                            </button>
+                            {isLockFeedback && note.isPinned && (
+                                <div className="absolute top-full right-0 mt-1.5 px-2 py-0.5 rounded-md bg-slate-900/95 text-amber-300 border border-amber-400/50 text-[10px] font-bold whitespace-nowrap shadow-xl pointer-events-none z-50 animate-fade-in">
+                                    Locked — unpin to move
+                                </div>
+                            )}
+                        </div>
                     </div>
                     )}
                 </div>
@@ -1106,8 +1317,8 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                     </div>
                 )}
 
-                {/* Content Editable Body Area */}
-                <div className="p-3 flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col">
+                {/* Content Editable Body Area (Keep mounted via CSS hidden so folding never loses DOM content) */}
+                <div className={note.isCollapsed ? 'hidden' : 'p-3 flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col'}>
                     <div
                         ref={editableRef}
                         contentEditable={!readOnly}
@@ -1121,8 +1332,39 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                     />
                 </div>
 
+                {/* Clickable Links Strip */}
+                {!note.isCollapsed && detectedUrls.length > 0 && (
+                    <div
+                        onMouseDown={(e) => e.stopPropagation()}
+                        className="px-2.5 pb-1.5 flex flex-wrap items-center gap-1"
+                    >
+                        {detectedUrls.map((url) => {
+                            let label = url;
+                            try {
+                                label = new URL(url).hostname.replace(/^www\./, '');
+                            } catch {
+                                // Keep raw URL
+                            }
+                            return (
+                                <a
+                                    key={url}
+                                    href={url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    onClick={(e) => e.stopPropagation()}
+                                    title={`Open ${url}`}
+                                    className="inline-flex items-center gap-1 max-w-[160px] px-2 py-0.5 rounded-full bg-black/10 hover:bg-black/20 text-[10px] font-semibold text-slate-900 border border-black/10 transition-colors"
+                                >
+                                    <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                                    <span className="truncate">{label}</span>
+                                </a>
+                            );
+                        })}
+                    </div>
+                )}
+
                 {/* Rich Text Formatting Mini-Toolbar - Moved to bottom on mobile to avoid native OS text selection overlap */}
-                {!readOnly && (
+                {!readOnly && !note.isCollapsed && (
                 <div
                     onMouseDown={(e) => e.preventDefault()}
                     className={`overflow-hidden transition-all duration-200 ease-out bg-black/10 text-black text-xs font-semibold ${isFocused ? 'max-h-24 opacity-100' : 'max-h-0 opacity-0 group-hover:max-h-24 group-hover:opacity-100 focus-within:max-h-24 focus-within:opacity-100'
@@ -1213,6 +1455,7 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                             <button
                                 onClick={(e) => { e.preventDefault(); setShowHighlighter(!showHighlighter); }}
                                 className="p-1 px-1.5 text-black flex items-center justify-center shrink-0 w-[26px]"
+                                title="Highlight Text"
                                 aria-label="Toggle Highlighter"
                             >
                                 <Highlighter className="w-3.5 h-3.5 stroke-[2.2]" />
@@ -1258,7 +1501,7 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                 )}
 
                 {/* Alarm Status Indicator Bar at Note Bottom */}
-                {note.reminderTime && (
+                {!note.isCollapsed && note.reminderTime && (
                     <div className="absolute bottom-1 left-2 flex items-center gap-1 text-[10px] opacity-75 font-mono">
                         <Clock className="w-3 h-3 text-rose-800" />
                         <span>{new Date(note.reminderTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
@@ -1266,7 +1509,7 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                 )}
 
                 {/* Bottom Right Resize Handle */}
-                {!readOnly && (
+                {!readOnly && !note.isCollapsed && (
                 <div
                     onMouseDown={handleResizeStart}
                     onTouchStart={handleResizeStart}

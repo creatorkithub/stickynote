@@ -22,6 +22,8 @@ function getStoredTransform(initialScale: number): CanvasTransform {
 
 export function useCanvasPanZoom(initialScale = 1.0) {
     const [transform, setTransform] = useState<CanvasTransform>(() => getStoredTransform(initialScale));
+    const transformRef = useRef(transform);
+    transformRef.current = transform;
 
     // Persist transform position to localStorage
     useEffect(() => {
@@ -222,7 +224,27 @@ export function useCanvasPanZoom(initialScale = 1.0) {
     }, [transform.x, transform.y, transform.scale]);
 
     const handleTouchMove = useCallback((e: TouchEvent) => {
-        const state = touchStateRef.current;
+        let state = touchStateRef.current;
+        if (e.touches.length === 2 && state.type !== 'pinch') {
+            const dx = e.touches[0].clientX - e.touches[1].clientX;
+            const dy = e.touches[0].clientY - e.touches[1].clientY;
+            const dist = Math.hypot(dx, dy);
+            const centerX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+            const centerY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+            const curr = transformRef.current;
+
+            touchStateRef.current = {
+                ...touchStateRef.current,
+                type: 'pinch',
+                initialPinchDist: dist,
+                initialPinchScale: curr.scale,
+                initialPinchCenter: { x: centerX, y: centerY },
+                initialTransformX: curr.x,
+                initialTransformY: curr.y,
+            };
+            state = touchStateRef.current;
+        }
+
         if (state.type === 'pan' && e.touches.length === 1) {
             setTransform(prev => ({
                 ...prev,

@@ -32,6 +32,10 @@ interface CanvasProps {
     onReplayTour?: () => void;
     isShortcutsOpen?: boolean;
     onShortcutsOpenChange?: (open: boolean) => void;
+    onHelpHoverChange?: (hovered: boolean) => void;
+    onNoteDragMove?: (id: number, pos: { x: number; y: number } | null) => void;
+    onDuplicateNote?: (id: number) => void;
+    snapGridSize?: number;
 }
 
 export const Canvas: React.FC<CanvasProps> = ({
@@ -61,6 +65,10 @@ export const Canvas: React.FC<CanvasProps> = ({
     onReplayTour,
     isShortcutsOpen,
     onShortcutsOpenChange,
+    onHelpHoverChange,
+    onNoteDragMove,
+    onDuplicateNote,
+    snapGridSize = 0,
 }) => {
     const canvasRef = useRef<HTMLDivElement>(null);
     const [internalShowShortcuts, setInternalShowShortcuts] = React.useState(false);
@@ -90,18 +98,25 @@ export const Canvas: React.FC<CanvasProps> = ({
 
         const handleTouchStart = (e: TouchEvent) => {
             const target = e.target as HTMLElement;
-            if (target.closest('.pointer-events-auto')) return;
+            // Allow 2-finger pinch zoom anywhere on canvas (including over sticky notes/stickers)
+            if (e.touches.length < 2 && target.closest('.pointer-events-auto')) return;
             onTouchStart(e);
         };
 
         const handleTouchMove = (e: TouchEvent) => {
-            if (e.touches.length >= 1) {
-                // Prevent browser zooming/scrolling on mobile
+            const target = e.target as HTMLElement;
+            if (e.touches.length >= 2) {
                 e.preventDefault();
+                onTouchMove(e);
+                return;
             }
 
-            const target = e.target as HTMLElement;
             if (target.closest('.pointer-events-auto')) return;
+
+            if (e.touches.length === 1) {
+                // Prevent browser zooming/scrolling while panning canvas
+                e.preventDefault();
+            }
 
             onTouchMove(e);
         };
@@ -111,17 +126,17 @@ export const Canvas: React.FC<CanvasProps> = ({
         };
 
         el.addEventListener('wheel', handleWheelEvent, { passive: false });
-        el.addEventListener('touchstart', handleTouchStart, { passive: false });
-        el.addEventListener('touchmove', handleTouchMove, { passive: false });
-        el.addEventListener('touchend', handleTouchEnd, { passive: false });
-        el.addEventListener('touchcancel', handleTouchEnd, { passive: false });
+        el.addEventListener('touchstart', handleTouchStart, { passive: false, capture: true });
+        el.addEventListener('touchmove', handleTouchMove, { passive: false, capture: true });
+        el.addEventListener('touchend', handleTouchEnd, { passive: false, capture: true });
+        el.addEventListener('touchcancel', handleTouchEnd, { passive: false, capture: true });
 
         return () => {
             el.removeEventListener('wheel', handleWheelEvent);
-            el.removeEventListener('touchstart', handleTouchStart);
-            el.removeEventListener('touchmove', handleTouchMove);
-            el.removeEventListener('touchend', handleTouchEnd);
-            el.removeEventListener('touchcancel', handleTouchEnd);
+            el.removeEventListener('touchstart', handleTouchStart, { capture: true });
+            el.removeEventListener('touchmove', handleTouchMove, { capture: true });
+            el.removeEventListener('touchend', handleTouchEnd, { capture: true });
+            el.removeEventListener('touchcancel', handleTouchEnd, { capture: true });
         };
     }, [onWheel, onTouchStart, onTouchMove, onTouchEnd]);
 
@@ -286,7 +301,7 @@ export const Canvas: React.FC<CanvasProps> = ({
                 '--canvas-y': transform.y,
                 '--canvas-scale': transform.scale,
             } as React.CSSProperties}
-            className="relative w-screen h-screen overflow-hidden infinite-canvas-bg cursor-default select-none"
+            className="relative w-full h-screen overflow-hidden infinite-canvas-bg cursor-default select-none touch-none"
         >
             {/* Translucent Marquee Drag Box */}
             {isMarqueeActive && marqueeBox && (
@@ -317,11 +332,15 @@ export const Canvas: React.FC<CanvasProps> = ({
                             canvasScale={transform.scale}
                             isSelected={note.id !== undefined && selectedNoteIds.has(note.id)}
                             readOnly={readOnly}
+                            snapGridSize={snapGridSize}
                             onUpdateSpatial={onUpdateSpatial}
                             onUpdateText={onUpdateText}
                             onUpdateImmediate={onUpdateImmediate}
                             onDelete={onDelete}
                             onBringToFront={onBringToFront}
+                            onSendToBack={onSendToBack}
+                            onDuplicate={onDuplicateNote}
+                            onDragMove={onNoteDragMove}
                         />
                     </div>
                 ))}
@@ -370,9 +389,11 @@ export const Canvas: React.FC<CanvasProps> = ({
                 ref={helpButtonRef}
                 data-ftue="help-btn"
                 onMouseDown={(e) => e.stopPropagation()}
+                onMouseEnter={() => onHelpHoverChange?.(true)}
+                onMouseLeave={() => onHelpHoverChange?.(false)}
                 onClick={() => setShowShortcuts(!showShortcuts)}
                 title="Canvas Controls & Shortcuts"
-                className={`absolute bottom-4 left-4 z-40 p-1.5 sm:p-2.5 bg-slate-900/30 sm:bg-slate-900/90 text-slate-500 sm:text-slate-300 hover:text-amber-400 hover:bg-slate-900/90 rounded-2xl border border-slate-700/30 sm:border-slate-700/80 shadow-sm sm:shadow-lg backdrop-blur-sm sm:backdrop-blur-md transition-all duration-700 cursor-pointer active:scale-95 ${isIdleHidden ? 'opacity-0 translate-y-4 pointer-events-none' : 'opacity-100 translate-y-0'}`}
+                className={`absolute bottom-4 left-4 z-40 p-1.5 sm:p-2.5 bg-slate-900/30 sm:bg-slate-900/90 text-slate-500 sm:text-slate-300 hover:text-amber-400 hover:bg-slate-900/90 rounded-2xl border border-slate-700/30 sm:border-slate-700/80 shadow-sm sm:shadow-lg backdrop-blur-sm sm:backdrop-blur-md transition-all duration-500 ease-out cursor-pointer active:scale-95 ${isIdleHidden ? 'opacity-0 translate-y-4 pointer-events-none' : 'opacity-100 translate-y-0'}`}
             >
                 <HelpCircle className="w-4 h-4 sm:w-5 sm:h-5" />
             </button>
@@ -407,6 +428,10 @@ export const Canvas: React.FC<CanvasProps> = ({
                         <li className="flex justify-between border-b border-slate-800 pb-1">
                             <span className="text-slate-400">Bring to Front:</span>
                             <span className="text-amber-300">Click Any Note</span>
+                        </li>
+                        <li className="flex justify-between border-b border-slate-800 pb-1">
+                            <span className="text-slate-400">Duplicate / Undo:</span>
+                            <span className="text-amber-300">Ctrl+D / Ctrl+Z</span>
                         </li>
                     </ul>
                     {onReplayTour && !readOnly && (

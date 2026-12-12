@@ -7,7 +7,7 @@ import type { StickyNote, ColorPaletteId } from './types/note';
 import type { StickerBadgeType } from './types/sticker';
 import { useCanvasPanZoom } from './hooks/useCanvasPanZoom';
 import { useAutoSaveSync } from './hooks/useAutoSaveSync';
-import { useIdle } from './hooks/useIdle';
+import { useHudVisibility } from './hooks/useHudVisibility';
 import { useOnboarding } from './hooks/useOnboarding';
 import { encodeSharedBoard, decodeSharedBoardFromHash, type DecodedSharedBoard } from './utils/shareBoard';
 import { Canvas } from './components/Canvas';
@@ -40,21 +40,29 @@ function computeCenteredTransform(
   const maxX = Math.max(...items.map((i) => i.x + i.w));
   const maxY = Math.max(...items.map((i) => i.y + i.h));
 
-  const contentH = maxY - minY;
+  const contentW = Math.max(1, maxX - minX);
+  const contentH = Math.max(1, maxY - minY);
   const centerX = (minX + maxX) / 2;
 
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const topInset = vw >= 1024 ? 72 : 62;
-  const bottomInset = 44;
+  const topInset = vw >= 1024 ? 72 : 64;
+  const bottomInset = 56;
+  const horizontalPadding = vw < 640 ? 24 : 48;
+  const usableW = Math.max(160, vw - horizontalPadding);
   const usableH = Math.max(160, vh - topInset - bottomInset);
+
+  // Fit board inside viewport on small screens while keeping desktop default at 100% when it fits
+  const fitScale = Math.min(1.0, usableW / contentW, usableH / contentH);
+  const scale = Number(Math.max(0.4, fitScale).toFixed(3));
+  const scaledH = contentH * scale;
   const usableCenterY = topInset + usableH / 2;
-  const desiredTop = Math.max(topInset, usableCenterY - contentH / 2);
+  const desiredTop = Math.max(topInset, usableCenterY - scaledH / 2);
 
   return {
-    x: Math.round(vw / 2 - centerX),
-    y: Math.round(desiredTop - minY),
-    scale: 1.0,
+    x: Math.round(vw / 2 - centerX * scale),
+    y: Math.round(desiredTop - minY * scale),
+    scale,
   };
 }
 
@@ -64,13 +72,35 @@ export function App() {
   const [notificationPermission, setNotificationPermission] = useState<NotificationPermission>('default');
   const [isStickersOpen, setIsStickersOpen] = useState<boolean>(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState<boolean>(false);
+  const [isMenuPopupOpen, setIsMenuPopupOpen] = useState<boolean>(false);
+  const [isSearchFocused, setIsSearchFocused] = useState<boolean>(false);
+  const [isMiniMapHovered, setIsMiniMapHovered] = useState<boolean>(false);
+  const [isHelpHovered, setIsHelpHovered] = useState<boolean>(false);
+  const [draggingNotePos, setDraggingNotePos] = useState<{ id: number; x: number; y: number } | null>(null);
+  const mainRef = useRef<HTMLElement>(null);
   const [isAlarmEnabled, setIsAlarmEnabled] = useState<boolean>(() => {
     return localStorage.getItem('screenstickynote_alarms_enabled') !== 'false';
   });
+  const [isSnapToGrid, setIsSnapToGrid] = useState<boolean>(() => {
+    return localStorage.getItem('screenstickynote_snap_to_grid') === 'true';
+  });
+  const [lastBackupAt, setLastBackupAt] = useState<number | null>(() => {
+    const raw = localStorage.getItem('screenstickynote_last_backup_at');
+    return raw ? Number(raw) : null;
+  });
+  const [backupNudgeDismissedAt, setBackupNudgeDismissedAt] = useState<number | null>(() => {
+    const raw = localStorage.getItem('screenstickynote_backup_nudge_dismissed_at');
+    return raw ? Number(raw) : null;
+  });
 
-  // Undo / Redo State for Deleted Notes
-  const [undoStack, setUndoStack] = useState<StickyNote[]>([]);
-  const [redoStack, setRedoStack] = useState<StickyNote[]>([]);
+  // Full Action Undo / Redo History (Deletes, Creates, Moves, Resizes, Styling)
+  type HistoryEntry =
+    | { kind: 'delete'; note: StickyNote }
+    | { kind: 'create'; noteId: number; snapshot: StickyNote }
+    | { kind: 'update'; noteId: number; before: Partial<StickyNote>; after: Partial<StickyNote> };
+
+  const [undoStack, setUndoStack] = useState<HistoryEntry[]>([]);
+  const [redoStack, setRedoStack] = useState<HistoryEntry[]>([]);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [toastShowUndo, setToastShowUndo] = useState(false);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -190,8 +220,23 @@ export function App() {
     return () => window.removeEventListener('hashchange', loadFromHash);
   }, [setTransform, showToast]);
 
-  // Zen Mode Idle Tracker (Auto-hide UI after 3.5s of inactivity, disable if menus or onboarding are open)
-  const isIdle = useIdle(3500, isStickersOpen || isReadOnly || onboarding.isZenPaused || isShortcutsOpen);
+  const handleNoteDragMove = useCallback((id: number, pos: { x: number; y: number } | null) => {
+    setDraggingNotePos(pos ? { id, x: pos.x, y: pos.y } : null);
+  }, []);
+
+  // Notice-board first HUD visibility:
+  // Everything stays faded by default; only specific triggers/edges reveal each control.
+  const hud = useHudVisibility({
+    idleTimeoutMs: 1600,
+    pauseMenuBar: isStickersOpen || isReadOnly || onboarding.isTourOpen || isMenuPopupOpen || isSearchFocused,
+    pauseMiniMap: isReadOnly || onboarding.isTourOpen || isMiniMapHovered || draggingNotePos !== null,
+    pauseSaveAndInfo: isReadOnly || onboarding.isTourOpen || isShortcutsOpen || isHelpHovered,
+    hasToast: Boolean(toastMessage),
+  });
+
+  const miniMapNotes = draggingNotePos
+    ? activeNotes.map((n) => (n.id === draggingNotePos.id ? { ...n, x: draggingNotePos.x, y: draggingNotePos.y } : n))
+    : activeNotes;
 
   // Filter notes based on search query & color profile
   const filteredNotes = activeNotes.filter((note) => {
@@ -262,7 +307,11 @@ export function App() {
       updatedAt: Date.now(),
     };
 
-    await trackAsyncSave(() => db.stickynotes.add(newNote));
+    const createdId = await trackAsyncSave(() => db.stickynotes.add(newNote));
+    if (typeof createdId === 'number') {
+      setUndoStack((prev) => [...prev.slice(-39), { kind: 'create', noteId: createdId, snapshot: { ...newNote, id: createdId } }]);
+      setRedoStack([]);
+    }
     onboarding.completeStep('createNote');
   }, [rawNotes, rawStickers, transform, trackAsyncSave, onboarding.completeStep]);
 
@@ -286,9 +335,43 @@ export function App() {
       updatedAt: Date.now(),
     };
 
-    await trackAsyncSave(() => db.stickynotes.add(newNote));
+    const createdId = await trackAsyncSave(() => db.stickynotes.add(newNote));
+    if (typeof createdId === 'number') {
+      setUndoStack((prev) => [...prev.slice(-39), { kind: 'create', noteId: createdId, snapshot: { ...newNote, id: createdId } }]);
+      setRedoStack([]);
+    }
     onboarding.completeStep('createNote');
   }, [rawNotes, rawStickers, trackAsyncSave, onboarding.completeStep]);
+
+  const handleDuplicateNote = useCallback(async (id: number) => {
+    const source = rawNotes.find((n) => n.id === id);
+    if (!source) return;
+    const maxZ = Math.max(0, ...rawNotes.map((n) => n.zIndex || 0), ...rawStickers.map((s) => s.zIndex || 0));
+    const clone: StickyNote = {
+      title: source.title,
+      text: source.text,
+      richTextHtml: source.richTextHtml,
+      x: source.x + 28,
+      y: source.y + 28,
+      width: source.width,
+      height: source.height,
+      zIndex: maxZ + 1,
+      color: source.color,
+      rotation: source.rotation,
+      isPinned: false,
+      isCollapsed: source.isCollapsed,
+      reminderTime: null,
+      isReminderTriggered: false,
+      updatedAt: Date.now(),
+    };
+
+    const createdId = await trackAsyncSave(() => db.stickynotes.add(clone));
+    if (typeof createdId === 'number') {
+      setUndoStack((prev) => [...prev.slice(-39), { kind: 'create', noteId: createdId, snapshot: { ...clone, id: createdId } }]);
+      setRedoStack([]);
+    }
+    showToast(`Duplicated "${source.title || 'Sticky Note'}"`);
+  }, [rawNotes, rawStickers, trackAsyncSave, showToast]);
 
   // Sticker Handlers
   const handleAddSticker = useCallback(async (badgeType: StickerBadgeType) => {
@@ -376,33 +459,47 @@ export function App() {
     saveImmediate(id, { zIndex: minZ - 1 });
   }, [rawNotes, rawStickers, saveImmediate]);
 
-  // Undo / Redo Actions
+  // Full Action Undo / Redo Actions
   const handleUndo = useCallback(async () => {
     if (undoStack.length === 0) return;
-    const noteToRestore = undoStack[undoStack.length - 1];
+    const entry = undoStack[undoStack.length - 1];
     setUndoStack((prev) => prev.slice(0, -1));
 
-    // Re-add to database
-    await trackAsyncSave(() => db.stickynotes.put(noteToRestore));
+    if (entry.kind === 'delete') {
+      await trackAsyncSave(() => db.stickynotes.put(entry.note));
+      showToast(`Restored "${entry.note.title || 'Sticky Note'}"`);
+    } else if (entry.kind === 'create') {
+      await trackAsyncSave(() => db.stickynotes.delete(entry.noteId));
+      notifyDelete(entry.noteId);
+      showToast('Undid new note');
+    } else if (entry.kind === 'update') {
+      await trackAsyncSave(() => db.stickynotes.update(entry.noteId, { ...entry.before, updatedAt: Date.now() }));
+      showToast('Undid note change');
+    }
 
-    // Push to redo stack
-    setRedoStack((prev) => [...prev, noteToRestore]);
-
-    showToast(`Restored "${noteToRestore.title || 'Sticky Note'}"`);
-  }, [undoStack, trackAsyncSave, showToast]);
+    setRedoStack((prev) => [...prev.slice(-39), entry]);
+  }, [undoStack, notifyDelete, trackAsyncSave, showToast]);
 
   const handleRedo = useCallback(async () => {
     if (redoStack.length === 0) return;
-    const noteToDeleteAgain = redoStack[redoStack.length - 1];
+    const entry = redoStack[redoStack.length - 1];
     setRedoStack((prev) => prev.slice(0, -1));
 
-    if (noteToDeleteAgain.id !== undefined) {
-      await trackAsyncSave(() => db.stickynotes.delete(noteToDeleteAgain.id!));
-      notifyDelete(noteToDeleteAgain.id);
+    if (entry.kind === 'delete') {
+      if (entry.note.id !== undefined) {
+        await trackAsyncSave(() => db.stickynotes.delete(entry.note.id!));
+        notifyDelete(entry.note.id);
+      }
+      showToast(`Deleted "${entry.note.title || 'Sticky Note'}"`);
+    } else if (entry.kind === 'create') {
+      await trackAsyncSave(() => db.stickynotes.put(entry.snapshot));
+      showToast(`Restored "${entry.snapshot.title || 'Sticky Note'}"`);
+    } else if (entry.kind === 'update') {
+      await trackAsyncSave(() => db.stickynotes.update(entry.noteId, { ...entry.after, updatedAt: Date.now() }));
+      showToast('Redid note change');
     }
 
-    setUndoStack((prev) => [...prev, noteToDeleteAgain]);
-    showToast(`Deleted "${noteToDeleteAgain.title || 'Sticky Note'}"`);
+    setUndoStack((prev) => [...prev.slice(-39), entry]);
   }, [redoStack, notifyDelete, trackAsyncSave, showToast]);
 
   // Global Keyboard Shortcuts for Undo (Ctrl+Z) & Redo (Ctrl+Y / Ctrl+Shift+Z)
@@ -438,7 +535,7 @@ export function App() {
   const handleDeleteNote = useCallback(async (id: number) => {
     const targetNote = rawNotes.find((n) => n.id === id);
     if (targetNote) {
-      setUndoStack((prev) => [...prev, targetNote]);
+      setUndoStack((prev) => [...prev.slice(-39), { kind: 'delete', note: targetNote }]);
       setRedoStack([]); // Clear redo stack on new action
       showToast('Sticky note deleted', true, 6000);
     }
@@ -576,23 +673,82 @@ export function App() {
   }, [rawNotes, transform.scale, setTransform, handleBringToFront]);
 
   const handleUpdateSpatialWithOnboarding = useCallback((id: number, spatial: Partial<StickyNote>) => {
+    const existing = rawNotes.find((n) => n.id === id);
+    if (existing) {
+      const before: Partial<StickyNote> = {};
+      let changed = false;
+      (Object.keys(spatial) as Array<keyof StickyNote>).forEach((key) => {
+        if (existing[key] !== spatial[key]) {
+          (before as Record<string, unknown>)[key] = existing[key];
+          changed = true;
+        }
+      });
+      if (changed) {
+        setUndoStack((prev) => [...prev.slice(-39), { kind: 'update', noteId: id, before, after: spatial }]);
+        setRedoStack([]);
+      }
+    }
     saveSpatialDebounced(id, spatial);
     onboarding.completeStep('moveOrStyleNote');
-  }, [saveSpatialDebounced, onboarding.completeStep]);
+  }, [rawNotes, saveSpatialDebounced, onboarding.completeStep]);
 
   const handleUpdateTextWithOnboarding = useCallback((id: number, content: { text: string; richTextHtml: string }) => {
+    hud.notifyNoteTyping();
     saveTextDebounced(id, content);
     onboarding.completeStep('moveOrStyleNote');
-  }, [saveTextDebounced, onboarding.completeStep]);
+  }, [hud.notifyNoteTyping, saveTextDebounced, onboarding.completeStep]);
 
   const handleUpdateImmediateWithOnboarding = useCallback((id: number, changes: Partial<StickyNote>) => {
+    const existing = rawNotes.find((n) => n.id === id);
+    if (existing) {
+      const before: Partial<StickyNote> = {};
+      let changed = false;
+      (Object.keys(changes) as Array<keyof StickyNote>).forEach((key) => {
+        if (existing[key] !== changes[key]) {
+          (before as Record<string, unknown>)[key] = existing[key];
+          changed = true;
+        }
+      });
+      if (changed) {
+        setUndoStack((prev) => [...prev.slice(-39), { kind: 'update', noteId: id, before, after: changes }]);
+        setRedoStack([]);
+      }
+    }
     saveImmediate(id, changes);
     if (changes.reminderTime) {
       onboarding.completeStep('tryStickersOrAlarm');
     } else {
       onboarding.completeStep('moveOrStyleNote');
     }
-  }, [saveImmediate, onboarding.completeStep]);
+  }, [rawNotes, saveImmediate, onboarding.completeStep]);
+
+  const handleToggleSnapToGrid = useCallback(() => {
+    setIsSnapToGrid((prev) => {
+      const next = !prev;
+      localStorage.setItem('screenstickynote_snap_to_grid', String(next));
+      showToast(next ? 'Snap to 24px grid enabled' : 'Snap to grid disabled');
+      return next;
+    });
+  }, [showToast]);
+
+  const handleExportComplete = useCallback(() => {
+    const now = Date.now();
+    setLastBackupAt(now);
+    localStorage.setItem('screenstickynote_last_backup_at', String(now));
+    onboarding.completeStep('backupOrShare');
+  }, [onboarding.completeStep]);
+
+  const handleDismissBackupNudge = useCallback(() => {
+    const now = Date.now();
+    setBackupNudgeDismissedAt(now);
+    localStorage.setItem('screenstickynote_backup_nudge_dismissed_at', String(now));
+  }, []);
+
+  const showBackupNudge =
+    !isReadOnly &&
+    rawNotes.length >= 8 &&
+    (!lastBackupAt || Date.now() - lastBackupAt > 14 * 24 * 60 * 60 * 1000) &&
+    (!backupNudgeDismissedAt || Date.now() - backupNudgeDismissedAt > 7 * 24 * 60 * 60 * 1000);
 
   const handleToggleStickers = useCallback(() => {
     setIsStickersOpen((prev) => {
@@ -610,9 +766,25 @@ export function App() {
     setTransform(computeCenteredTransform(activeNotes, activeStickers));
   }, [activeNotes, activeStickers, resetZoom, setTransform]);
 
+  // Prevent Ctrl+wheel / trackpad pinch over HUD controls from zooming the whole browser page
+  useEffect(() => {
+    const el = mainRef.current;
+    if (!el) return;
+
+    const handleMainWheel = (e: WheelEvent) => {
+      if (!e.defaultPrevented && (e.ctrlKey || e.metaKey)) {
+        handleWheel(e);
+        hud.wakeMiniMap();
+      }
+    };
+
+    el.addEventListener('wheel', handleMainWheel, { passive: false });
+    return () => el.removeEventListener('wheel', handleMainWheel);
+  }, [handleWheel, hud.wakeMiniMap]);
+
   return (
     <div className="flex flex-col w-full max-w-full overflow-x-hidden min-h-screen bg-slate-950 font-sans text-slate-100">
-      <main className="relative w-full h-[100vh] overflow-hidden">
+      <main ref={mainRef} className="relative w-full h-[100vh] overflow-hidden">
         {/* Control Utility Bar */}
         <UtilityBar
           transform={transform}
@@ -634,7 +806,10 @@ export function App() {
           onReloadNotes={() => { }}
           onTrackSave={trackAsyncSave}
           onShareLink={handleShareLink}
-          onExportComplete={() => onboarding.completeStep('backupOrShare')}
+          onExportComplete={handleExportComplete}
+          onNotify={showToast}
+          showBackupNudge={showBackupNudge}
+          onDismissBackupNudge={handleDismissBackupNudge}
           saveStatus={saveStatus}
           lastSavedAt={lastSavedAt}
           notificationPermission={notificationPermission}
@@ -643,7 +818,10 @@ export function App() {
           onToggleAlarm={handleToggleAlarm}
           isStickersOpen={isStickersOpen}
           onToggleStickers={handleToggleStickers}
-          isIdleHidden={isIdle}
+          isIdleHidden={hud.isMenuBarHidden}
+          onMenuOpenChange={setIsMenuPopupOpen}
+          onSearchFocusChange={setIsSearchFocused}
+          onBarHover={hud.wakeMenuBar}
         />
 
         {/* Read-Only Shared Board Preview Banner */}
@@ -686,10 +864,17 @@ export function App() {
           readOnly={isReadOnly}
           onWheel={handleWheel}
           onStartPan={startPan}
-          onDoPan={doPan}
+          onDoPan={(x, y) => {
+            const panned = doPan(x, y);
+            if (panned) hud.wakeMiniMap();
+            return panned;
+          }}
           onEndPan={endPan}
           onTouchStart={handleTouchStart}
-          onTouchMove={handleTouchMove}
+          onTouchMove={(e) => {
+            if (e.touches.length >= 1) hud.wakeMiniMap();
+            handleTouchMove(e);
+          }}
           onTouchEnd={handleTouchEnd}
           onUpdateSpatial={handleUpdateSpatialWithOnboarding}
           onUpdateText={handleUpdateTextWithOnboarding}
@@ -702,10 +887,14 @@ export function App() {
           onDeleteSticker={handleDeleteSticker}
           onBringStickerToFront={handleBringStickerToFrontReadOnlyAware}
           onSendStickerToBack={handleSendStickerToBack}
-          isIdleHidden={isIdle}
+          isIdleHidden={hud.isSaveAndInfoHidden}
           onReplayTour={onboarding.replayOnboarding}
           isShortcutsOpen={isShortcutsOpen}
           onShortcutsOpenChange={setIsShortcutsOpen}
+          onHelpHoverChange={setIsHelpHovered}
+          onNoteDragMove={handleNoteDragMove}
+          onDuplicateNote={handleDuplicateNote}
+          snapGridSize={isSnapToGrid ? 24 : 0}
         />
 
         {/* First-Time User Experience (Quick-Start Checklist & Optional Spotlight Tour) */}
@@ -730,13 +919,29 @@ export function App() {
 
         {/* Interactive MiniMap */}
         <MiniMap
-          notes={activeNotes}
+          notes={miniMapNotes}
+          stickers={activeStickers}
           transform={transform}
-          onNavigate={(newX, newY) => setTransform((prev) => ({ ...prev, x: newX, y: newY }))}
-          onResetView={handleResetView}
-          onZoomIn={zoomIn}
-          onZoomOut={zoomOut}
-          isIdleHidden={isIdle}
+          onNavigate={(newX, newY) => {
+            hud.wakeMiniMap();
+            setTransform((prev) => ({ ...prev, x: newX, y: newY }));
+          }}
+          onResetView={() => {
+            hud.wakeMiniMap();
+            handleResetView();
+          }}
+          onZoomIn={() => {
+            hud.wakeMiniMap();
+            zoomIn();
+          }}
+          onZoomOut={() => {
+            hud.wakeMiniMap();
+            zoomOut();
+          }}
+          isSnapToGrid={isSnapToGrid}
+          onToggleSnapToGrid={isReadOnly ? undefined : handleToggleSnapToGrid}
+          isIdleHidden={hud.isMiniMapHidden}
+          onHoverChange={setIsMiniMapHovered}
         />
 
         {/* Auto-Save Status Indicator */}
@@ -744,7 +949,7 @@ export function App() {
           <SaveStatusBadge
             status={saveStatus}
             lastSavedAt={lastSavedAt}
-            isIdleHidden={isIdle}
+            isIdleHidden={hud.isSaveAndInfoHidden}
           />
         )}
 
@@ -776,13 +981,18 @@ export function App() {
           </div>
         )}
 
-        {/* Scroll down to landing page button */}
+        {/* Scroll down to landing page button (Fades down & stays half-visible at bottom edge; lifts on hover) */}
         <button
           onClick={() => {
             const seoElement = document.getElementById('seo-content');
             if (seoElement) seoElement.scrollIntoView({ behavior: 'smooth' });
           }}
-          className={`absolute bottom-4 sm:bottom-5 left-1/2 -translate-x-1/2 z-40 flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-5 py-1.5 sm:py-2.5 bg-slate-900/20 sm:bg-slate-900/80 hover:bg-slate-800 border border-slate-700/20 sm:border-slate-700/80 text-slate-500 sm:text-slate-300 hover:text-slate-100 rounded-full backdrop-blur-[2px] sm:backdrop-blur-md shadow-sm sm:shadow-lg sm:shadow-black/50 transition-all duration-700 hover:scale-105 active:scale-95 text-[10px] sm:text-xs font-bold tracking-wide ${isIdle ? 'opacity-0 translate-y-4 pointer-events-none' : 'opacity-100 translate-y-0'}`}
+          className={`absolute bottom-0 left-1/2 -translate-x-1/2 z-[45] flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-5 py-1.5 sm:py-2 bg-slate-900/85 hover:bg-slate-800 border border-slate-600/80 text-slate-200 hover:text-white rounded-full backdrop-blur-md shadow-lg shadow-black/50 transition-all duration-500 ease-out hover:scale-105 active:scale-95 text-[10px] sm:text-xs font-bold tracking-wide cursor-pointer ${hud.isScrollInfoHidden
+            ? 'opacity-0 translate-y-full pointer-events-none'
+            : hud.isScrollInfoHighlighted
+              ? 'opacity-100 -translate-y-4'
+              : 'opacity-50 translate-y-2.5 hover:opacity-100 hover:-translate-y-4 focus:opacity-100 focus:-translate-y-4'
+            }`}
         >
           <span className="hidden sm:inline">Scroll for Info</span>
           <span className="inline sm:hidden">Info</span> <ChevronDown className="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-bounce" />

@@ -27,6 +27,7 @@ export interface StickyNote {
     color: ColorPaletteId;
     rotation: number;         // Random rotation between -2deg and +2deg
     isPinned: boolean;
+    isCollapsed?: boolean;
     reminderTime: string | null; // ISO Date String or null
     isReminderTriggered?: boolean;
     tags?: string[];

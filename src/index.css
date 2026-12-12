@@ -46,6 +46,7 @@
 
 /* Content Editable Custom Styling */
 .note-content-editable {
+  touch-action: pan-y;
   outline: none;
   min-height: 80px;
   word-break: break-word;
@@ -152,6 +153,14 @@
   text-decoration: underline;
 }
 
+.note-content-editable a,
+.note-link {
+  color: #1d4ed8;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
 /* Scrollbar customization for sticky note text area */
 .custom-scrollbar::-webkit-scrollbar {
   width: 4px;
@@ -200,4 +209,26 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
 
 input[type="datetime-local"]::-webkit-calendar-picker-indicator:hover {
   opacity: 1;
+}
+
+@keyframes lockedNudge {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-3px);
+  }
+  40% {
+    transform: translateX(3px);
+  }
+  60% {
+    transform: translateX(-2px);
+  }
+  80% {
+    transform: translateX(2px);
+  }
+}
+
+.animate-locked-nudge {
+  animation: lockedNudge 0.28s ease-in-out;
 }

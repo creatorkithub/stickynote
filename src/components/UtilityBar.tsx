@@ -17,7 +17,13 @@ import {
     Redo2,
     Menu,
     Info,
-    Share2
+    Share2,
+    Image as ImageIcon,
+    Calendar,
+    Columns3,
+    Users,
+    AlertTriangle,
+    FileJson
 } from 'lucide-react';
 import type { StickyNote as StickyNoteType, BackupPayload, ColorPaletteId } from '../types/note';
 import type { CanvasSticker } from '../types/sticker';
@@ -25,6 +31,7 @@ import type { SaveStatus } from '../hooks/useAutoSaveSync';
 import { SaveStatusBadge } from './SaveStatusBadge';
 import { COLOR_LIST, COLOR_PROFILES } from '../constants/palettes';
 import { db } from '../db/database';
+import { exportBoardToPng } from '../utils/exportBoardPng';
 
 interface UtilityBarProps {
     transform?: { x: number; y: number; scale: number };
@@ -56,6 +63,12 @@ interface UtilityBarProps {
     isStickersOpen: boolean;
     onToggleStickers: () => void;
     isIdleHidden?: boolean;
+    onMenuOpenChange?: (isOpen: boolean) => void;
+    onSearchFocusChange?: (isFocused: boolean) => void;
+    onBarHover?: () => void;
+    onNotify?: (message: string, withUndo?: boolean, durationMs?: number) => void;
+    showBackupNudge?: boolean;
+    onDismissBackupNudge?: () => void;
 }
 
 export const UtilityBar: React.FC<UtilityBarProps> = ({
@@ -84,19 +97,57 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
     isStickersOpen,
     onToggleStickers,
     isIdleHidden = false,
+    onMenuOpenChange,
+    onSearchFocusChange,
+    onBarHover,
+    onNotify,
+    showBackupNudge = false,
+    onDismissBackupNudge,
 }) => {
     const fileInputRef = useRef<HTMLInputElement>(null);
     const filterDropdownRef = useRef<HTMLDivElement>(null);
     const newNoteDropdownRef = useRef<HTMLDivElement>(null);
-    const portalMenuRef = useRef<HTMLDivElement>(null);
+    const infoDropdownRef = useRef<HTMLDivElement>(null);
+    const exportDropdownRef = useRef<HTMLDivElement>(null);
+    const newNoteMenuRef = useRef<HTMLDivElement>(null);
+    const filterMenuRef = useRef<HTMLDivElement>(null);
+    const infoMenuRef = useRef<HTMLDivElement>(null);
+    const exportMenuRef = useRef<HTMLDivElement>(null);
     const hoverTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const newNoteHoverTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const infoHoverTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const exportHoverTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const [isFilterOpen, setIsFilterOpen] = useState(false);
     const [isNewNoteOpen, setIsNewNoteOpen] = useState(false);
+    const [isInfoOpen, setIsInfoOpen] = useState(false);
+    const [isExportOpen, setIsExportOpen] = useState(false);
     const [isPinnedOpen, setIsPinnedOpen] = useState(false);
+    const [pendingImport, setPendingImport] = useState<{
+        fileName: string;
+        notes: StickyNoteType[];
+        stickers: CanvasSticker[];
+    } | null>(null);
     const [dropdownPos, setDropdownPos] = useState<{ top: number; left: number }>({ top: 68, left: 100 });
     const [newNotePos, setNewNotePos] = useState<{ top: number; left: number }>({ top: 68, left: 100 });
+    const [infoPos, setInfoPos] = useState<{ top: number; left: number }>({ top: 68, left: 100 });
+    const [exportPos, setExportPos] = useState<{ top: number; left: number }>({ top: 68, left: 100 });
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
+    useEffect(() => {
+        onMenuOpenChange?.(
+            isFilterOpen || isNewNoteOpen || isInfoOpen || isExportOpen || isMobileMenuOpen || pendingImport !== null
+        );
+    }, [isFilterOpen, isNewNoteOpen, isInfoOpen, isExportOpen, isMobileMenuOpen, pendingImport, onMenuOpenChange]);
+
+    const computeDropdownPos = (triggerEl: HTMLElement | null, menuWidth: number, alignRight = false) => {
+        if (!triggerEl) return { top: 68, left: 12 };
+        const rect = triggerEl.getBoundingClientRect();
+        const rawLeft = alignRight ? rect.right - menuWidth : rect.left;
+        return {
+            top: rect.bottom + 6,
+            left: Math.max(12, Math.min(rawLeft, window.innerWidth - menuWidth - 12)),
+        };
+    };
 
     const handleMouseEnter = () => {
         if (window.innerWidth < 1024) return;
@@ -104,15 +155,11 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
             clearTimeout(hoverTimeoutRef.current);
             hoverTimeoutRef.current = null;
         }
-        if (filterDropdownRef.current) {
-            const rect = filterDropdownRef.current.getBoundingClientRect();
-            const leftPos = Math.max(12, Math.min(rect.left, window.innerWidth - 220));
-            setDropdownPos({
-                top: rect.bottom + 2,
-                left: leftPos,
-            });
-        }
+        setDropdownPos(computeDropdownPos(filterDropdownRef.current, 208));
         setIsFilterOpen(true);
+        setIsNewNoteOpen(false);
+        setIsInfoOpen(false);
+        setIsExportOpen(false);
     };
 
     const handleMouseLeave = () => {
@@ -123,7 +170,7 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
         }
         hoverTimeoutRef.current = setTimeout(() => {
             setIsFilterOpen(false);
-        }, 500); // Generous 500ms buffer for hover transition
+        }, 220);
     };
 
     const handleNewNoteMouseEnter = () => {
@@ -132,14 +179,12 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
             clearTimeout(newNoteHoverTimeoutRef.current);
             newNoteHoverTimeoutRef.current = null;
         }
-        if (newNoteDropdownRef.current) {
-            const rect = newNoteDropdownRef.current.getBoundingClientRect();
-            setNewNotePos({
-                top: rect.bottom + 2,
-                left: Math.max(12, rect.left),
-            });
-        }
+        setNewNotePos(computeDropdownPos(newNoteDropdownRef.current, 192));
         setIsNewNoteOpen(true);
+        setIsFilterOpen(false);
+        setIsInfoOpen(false);
+        setIsExportOpen(false);
+        setIsPinnedOpen(false);
     };
 
     const handleNewNoteMouseLeave = () => {
@@ -149,7 +194,55 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
         }
         newNoteHoverTimeoutRef.current = setTimeout(() => {
             setIsNewNoteOpen(false);
-        }, 500);
+        }, 220);
+    };
+
+    const handleInfoMouseEnter = () => {
+        if (window.innerWidth < 1024) return;
+        if (infoHoverTimeoutRef.current) {
+            clearTimeout(infoHoverTimeoutRef.current);
+            infoHoverTimeoutRef.current = null;
+        }
+        setInfoPos(computeDropdownPos(infoDropdownRef.current, 152, true));
+        setIsInfoOpen(true);
+        setIsFilterOpen(false);
+        setIsNewNoteOpen(false);
+        setIsExportOpen(false);
+        setIsPinnedOpen(false);
+    };
+
+    const handleInfoMouseLeave = () => {
+        if (window.innerWidth < 1024) return;
+        if (infoHoverTimeoutRef.current) {
+            clearTimeout(infoHoverTimeoutRef.current);
+        }
+        infoHoverTimeoutRef.current = setTimeout(() => {
+            setIsInfoOpen(false);
+        }, 220);
+    };
+
+    const handleExportMouseEnter = () => {
+        if (window.innerWidth < 1024) return;
+        if (exportHoverTimeoutRef.current) {
+            clearTimeout(exportHoverTimeoutRef.current);
+            exportHoverTimeoutRef.current = null;
+        }
+        setExportPos(computeDropdownPos(exportDropdownRef.current, 212, true));
+        setIsExportOpen(true);
+        setIsFilterOpen(false);
+        setIsNewNoteOpen(false);
+        setIsInfoOpen(false);
+        setIsPinnedOpen(false);
+    };
+
+    const handleExportMouseLeave = () => {
+        if (window.innerWidth < 1024) return;
+        if (exportHoverTimeoutRef.current) {
+            clearTimeout(exportHoverTimeoutRef.current);
+        }
+        exportHoverTimeoutRef.current = setTimeout(() => {
+            setIsExportOpen(false);
+        }, 220);
     };
 
     const closeDropdown = () => {
@@ -161,8 +254,18 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
             clearTimeout(newNoteHoverTimeoutRef.current);
             newNoteHoverTimeoutRef.current = null;
         }
+        if (infoHoverTimeoutRef.current) {
+            clearTimeout(infoHoverTimeoutRef.current);
+            infoHoverTimeoutRef.current = null;
+        }
+        if (exportHoverTimeoutRef.current) {
+            clearTimeout(exportHoverTimeoutRef.current);
+            exportHoverTimeoutRef.current = null;
+        }
         setIsFilterOpen(false);
         setIsNewNoteOpen(false);
+        setIsInfoOpen(false);
+        setIsExportOpen(false);
         setIsPinnedOpen(false);
         if (window.innerWidth >= 1024) {
             setIsMobileMenuOpen(false);
@@ -171,41 +274,54 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
 
     // Update dropdown position when opened or resized
     useEffect(() => {
-        if (isFilterOpen && filterDropdownRef.current) {
-            const rect = filterDropdownRef.current.getBoundingClientRect();
-            const leftPos = Math.max(12, Math.min(rect.left, window.innerWidth - 220));
-            setDropdownPos({
-                top: rect.bottom + 2,
-                left: leftPos,
-            });
+        if (isFilterOpen) {
+            setDropdownPos(computeDropdownPos(filterDropdownRef.current, 208));
         }
-        if (isNewNoteOpen && newNoteDropdownRef.current) {
-            const rect = newNoteDropdownRef.current.getBoundingClientRect();
-            setNewNotePos({
-                top: rect.bottom + 2,
-                left: Math.max(12, rect.left),
-            });
+        if (isNewNoteOpen) {
+            setNewNotePos(computeDropdownPos(newNoteDropdownRef.current, 192));
         }
-    }, [isFilterOpen, isNewNoteOpen]);
+        if (isInfoOpen) {
+            setInfoPos(computeDropdownPos(infoDropdownRef.current, 152, true));
+        }
+        if (isExportOpen) {
+            setExportPos(computeDropdownPos(exportDropdownRef.current, 212, true));
+        }
+    }, [isFilterOpen, isNewNoteOpen, isInfoOpen, isExportOpen]);
 
-    // Close filter dropdown when user clicks/taps outside
+    // Close open dropdowns when user clicks outside or presses Escape
     useEffect(() => {
         const handleClickOutside = (e: MouseEvent | TouchEvent) => {
             const targetNode = e.target as Node;
-            const isInsideFilter = filterDropdownRef.current?.contains(targetNode);
-            const isInsideNewNote = newNoteDropdownRef.current?.contains(targetNode);
-            const isInsidePortal = portalMenuRef.current?.contains(targetNode);
+            const isInsideTrigger =
+                filterDropdownRef.current?.contains(targetNode) ||
+                newNoteDropdownRef.current?.contains(targetNode) ||
+                infoDropdownRef.current?.contains(targetNode) ||
+                exportDropdownRef.current?.contains(targetNode);
+            const isInsidePortal =
+                newNoteMenuRef.current?.contains(targetNode) ||
+                filterMenuRef.current?.contains(targetNode) ||
+                infoMenuRef.current?.contains(targetNode) ||
+                exportMenuRef.current?.contains(targetNode);
 
-            if (!isInsideFilter && !isInsideNewNote && !isInsidePortal) {
+            if (!isInsideTrigger && !isInsidePortal) {
                 closeDropdown();
+            }
+        };
+
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                closeDropdown();
+                setPendingImport(null);
             }
         };
 
         document.addEventListener('mousedown', handleClickOutside);
         document.addEventListener('touchstart', handleClickOutside);
+        window.addEventListener('keydown', handleKeyDown);
         return () => {
             document.removeEventListener('mousedown', handleClickOutside);
             document.removeEventListener('touchstart', handleClickOutside);
+            window.removeEventListener('keydown', handleKeyDown);
         };
     }, []);
 
@@ -239,18 +355,34 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
             document.body.removeChild(a);
             URL.revokeObjectURL(url);
             onExportComplete?.();
+            onNotify?.(`Exported ${exportNotes.length} note(s) as JSON backup.`);
+            setIsExportOpen(false);
         } catch (err) {
-            alert('Failed to export backup: ' + (err as Error).message);
+            onNotify?.('Failed to export JSON backup: ' + (err as Error).message, false, 6000);
         }
     };
 
-    // Upload/Sync Backup (JSON Import)
+    // Export Board as PNG Image
+    const handleExportPng = async () => {
+        try {
+            const exportNotes = readOnly ? notes : await db.stickynotes.toArray();
+            const exportStickers = readOnly ? stickers : await db.stickers.toArray();
+            await exportBoardToPng(exportNotes, exportStickers);
+            onExportComplete?.();
+            onNotify?.('Exported board snapshot as PNG!');
+            setIsExportOpen(false);
+        } catch (err) {
+            onNotify?.('Failed to export PNG: ' + (err as Error).message, false, 6000);
+        }
+    };
+
+    // Validate JSON Backup and Prompt Merge vs Replace
     const handleImportBackup = (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
         if (!file) return;
 
         const reader = new FileReader();
-        reader.onload = async (event) => {
+        reader.onload = (event) => {
             try {
                 const content = event.target?.result as string;
                 const payload = JSON.parse(content) as BackupPayload;
@@ -259,53 +391,43 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
                     throw new Error('Invalid JSON format: Missing "notes" array');
                 }
 
-                const saveImport = async () => {
-                    // Wipe current IndexedDB
-                    await db.stickynotes.clear();
+                const safeNotes: StickyNoteType[] = payload.notes.map((n, idx) => ({
+                    title: n.title,
+                    text: n.text || 'Imported Note',
+                    richTextHtml: n.richTextHtml || n.text || 'Imported Note',
+                    x: typeof n.x === 'number' ? n.x : 100 + (idx * 30),
+                    y: typeof n.y === 'number' ? n.y : 100 + (idx * 30),
+                    width: n.width || 300,
+                    height: n.height || 250,
+                    zIndex: n.zIndex || idx + 1,
+                    color: n.color || 'canary',
+                    rotation: typeof n.rotation === 'number' ? n.rotation : 0,
+                    isPinned: !!n.isPinned,
+                    isCollapsed: !!n.isCollapsed,
+                    reminderTime: n.reminderTime || null,
+                    isReminderTriggered: false,
+                    updatedAt: Date.now(),
+                }));
 
-                    const safeNotes: StickyNoteType[] = payload.notes.map((n, idx) => ({
-                        text: n.text || 'Imported Note',
-                        richTextHtml: n.richTextHtml || n.text || 'Imported Note',
-                        x: typeof n.x === 'number' ? n.x : 100 + (idx * 30),
-                        y: typeof n.y === 'number' ? n.y : 100 + (idx * 30),
-                        width: n.width || 300,
-                        height: n.height || 250,
-                        zIndex: n.zIndex || idx + 1,
-                        color: n.color || 'canary',
-                        rotation: typeof n.rotation === 'number' ? n.rotation : 0,
-                        isPinned: !!n.isPinned,
-                        reminderTime: n.reminderTime || null,
-                        isReminderTriggered: false,
+                const safeStickers: CanvasSticker[] = Array.isArray(payload.stickers)
+                    ? payload.stickers.map((s, idx) => ({
+                        badgeType: s.badgeType || 'check',
+                        x: typeof s.x === 'number' ? s.x : 120 + (idx * 24),
+                        y: typeof s.y === 'number' ? s.y : 120 + (idx * 24),
+                        size: typeof s.size === 'number' ? s.size : 58,
+                        rotation: typeof s.rotation === 'number' ? s.rotation : 0,
+                        zIndex: s.zIndex || idx + 1,
                         updatedAt: Date.now(),
-                    }));
+                    }))
+                    : [];
 
-                    await db.stickynotes.bulkAdd(safeNotes);
-
-                    if (Array.isArray(payload.stickers)) {
-                        await db.stickers.clear();
-                        const safeStickers: CanvasSticker[] = payload.stickers.map((s, idx) => ({
-                            badgeType: s.badgeType || 'check',
-                            x: typeof s.x === 'number' ? s.x : 120 + (idx * 24),
-                            y: typeof s.y === 'number' ? s.y : 120 + (idx * 24),
-                            size: typeof s.size === 'number' ? s.size : 58,
-                            rotation: typeof s.rotation === 'number' ? s.rotation : 0,
-                            zIndex: s.zIndex || idx + 1,
-                            updatedAt: Date.now(),
-                        }));
-                        if (safeStickers.length > 0) {
-                            await db.stickers.bulkAdd(safeStickers);
-                        }
-                    }
-
-                    return safeNotes.length;
-                };
-
-                const importedCount = onTrackSave ? await onTrackSave(saveImport) : await saveImport();
-
-                alert(`Successfully imported ${importedCount} sticky notes!`);
-                onReloadNotes();
+                setPendingImport({
+                    fileName: file.name,
+                    notes: safeNotes,
+                    stickers: safeStickers,
+                });
             } catch (err) {
-                alert('Failed to import backup: ' + (err as Error).message);
+                onNotify?.('Failed to read backup: ' + (err as Error).message, false, 6000);
             } finally {
                 if (fileInputRef.current) {
                     fileInputRef.current.value = '';
@@ -315,12 +437,74 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
         reader.readAsText(file);
     };
 
+    const executePendingImport = async (mode: 'merge' | 'replace') => {
+        if (!pendingImport) return;
+        const { notes: incomingNotes, stickers: incomingStickers } = pendingImport;
+
+        try {
+            const runImport = async () => {
+                if (mode === 'replace') {
+                    await db.stickynotes.clear();
+                    if (incomingNotes.length > 0) {
+                        await db.stickynotes.bulkAdd(incomingNotes);
+                    }
+                    await db.stickers.clear();
+                    if (incomingStickers.length > 0) {
+                        await db.stickers.bulkAdd(incomingStickers);
+                    }
+                    return incomingNotes.length;
+                }
+
+                // Merge mode: preserve existing items and stack incoming items on top
+                const existingNotes = await db.stickynotes.toArray();
+                const existingStickers = await db.stickers.toArray();
+                const maxZ = Math.max(
+                    0,
+                    ...existingNotes.map((n) => n.zIndex || 0),
+                    ...existingStickers.map((s) => s.zIndex || 0)
+                );
+
+                const mergedNotes = incomingNotes.map((n, idx) => ({
+                    ...n,
+                    zIndex: maxZ + idx + 1,
+                    updatedAt: Date.now() + idx,
+                }));
+                if (mergedNotes.length > 0) {
+                    await db.stickynotes.bulkAdd(mergedNotes);
+                }
+
+                const mergedStickers = incomingStickers.map((s, idx) => ({
+                    ...s,
+                    zIndex: maxZ + mergedNotes.length + idx + 1,
+                    updatedAt: Date.now() + idx,
+                }));
+                if (mergedStickers.length > 0) {
+                    await db.stickers.bulkAdd(mergedStickers);
+                }
+
+                return mergedNotes.length;
+            };
+
+            const count = onTrackSave ? await onTrackSave(runImport) : await runImport();
+            setPendingImport(null);
+            onReloadNotes();
+            onNotify?.(
+                mode === 'merge'
+                    ? `Merged ${count} sticky note(s) into your board!`
+                    : `Replaced board with ${count} imported sticky note(s)!`
+            );
+            if (window.innerWidth < 1024) setIsMobileMenuOpen(false);
+        } catch (err) {
+            onNotify?.('Failed to import backup: ' + (err as Error).message, false, 6000);
+        }
+    };
+
     // Quick Templates
     const handleAddTodoTemplate = () => {
         onAddNote(
             'mint',
             "📋 Daily Sprint Checklist:\n[ ] Review code pull requests\n[ ] Update project documentation\n[ ] Standup team sync",
-            "<h3><b>📋 Daily Sprint Checklist</b></h3><ul class=\"checklist-list\"><li><input type=\"checkbox\" /> <span>Review code pull requests</span></li><li><input type=\"checkbox\" /> <span>Update project documentation</span></li><li><input type=\"checkbox\" /> <span>Standup team sync</span></li></ul>"
+            "<h3><b>📋 Daily Sprint Checklist</b></h3><ul class=\"checklist-list\"><li><span>Review code pull requests</span></li><li><span>Update project documentation</span></li><li><span>Standup team sync</span></li></ul>"
         );
     };
 
@@ -329,6 +513,30 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
             'sky',
             "💡 Quick Brainstorming Idea:\n\nBuild an infinite canvas with realistic 3D paper curl shadows and desktop alarms!",
             "<h3><b>💡 Quick Brainstorming Idea</b></h3><p>Build an infinite canvas with realistic 3D paper curl shadows and desktop alarms!</p>"
+        );
+    };
+
+    const handleAddWeeklyPlanner = () => {
+        onAddNote(
+            'tangerine',
+            "📅 Weekly Plan:\n• Mon: Top priorities\n• Tue: Deep work\n• Wed: Reviews\n• Thu: Ship milestone\n• Fri: Clean up & retro",
+            "<h3><b>📅 Weekly Plan</b></h3><ul><li><b>Mon:</b> Top priorities</li><li><b>Tue:</b> Deep work</li><li><b>Wed:</b> Reviews</li><li><b>Thu:</b> Ship milestone</li><li><b>Fri:</b> Clean up &amp; retro</li></ul>"
+        );
+    };
+
+    const handleAddMeetingNotes = () => {
+        onAddNote(
+            'pink',
+            "📝 Meeting Notes:\nAgenda:\n• Key topic\n\nDecisions:\n• Agreed next step\n\nAction Items:\nFollow up owner",
+            "<h3><b>📝 Meeting Notes</b></h3><p><b>Agenda:</b> Key topic</p><p><b>Decisions:</b> Agreed next step</p><ul class=\"checklist-list\"><li><span>Follow up with team</span></li></ul>"
+        );
+    };
+
+    const handleAddKanbanCard = () => {
+        onAddNote(
+            'canary',
+            "🗂️ Kanban Card:\nTo Do:\n• Define scope\n\nIn Progress:\n• Draft layout\n\nDone:\n• Kickoff",
+            "<h3><b>🗂️ Kanban Card</b></h3><p><b>To Do:</b> Define scope</p><p><b>In Progress:</b> Draft layout</p><p><b>Done:</b> Kickoff</p>"
         );
     };
 
@@ -378,7 +586,10 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
             )}
 
             {/* Main Utility Bar: Floating Pill on Desktop, Lateral Drawer on Mobile */}
-            <div className={`
+            <div
+                data-utility-bar="true"
+                onMouseEnter={onBarHover}
+                className={`
                 fixed lg:absolute z-[50] transition-all duration-300 ease-out flex flex-col lg:flex-row
                 lg:top-4 lg:left-1/2 lg:-translate-x-1/2 lg:max-w-[95vw] lg:bg-slate-900/85 lg:backdrop-blur-md lg:rounded-2xl lg:border lg:border-slate-700/80 lg:shadow-glass lg:w-max lg:h-12
                 top-0 bottom-0 left-0 w-72 bg-slate-900 border-r border-slate-700/80 shadow-2xl overflow-y-auto lg:overflow-visible no-scrollbar
@@ -418,15 +629,13 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
                                 disabled={readOnly}
                                 onClick={() => {
                                     if (readOnly) return;
-                                    if (!isNewNoteOpen && newNoteDropdownRef.current) {
-                                        const rect = newNoteDropdownRef.current.getBoundingClientRect();
-                                        setNewNotePos({
-                                            top: rect.bottom + 2,
-                                            left: Math.max(12, rect.left),
-                                        });
+                                    if (!isNewNoteOpen) {
+                                        setNewNotePos(computeDropdownPos(newNoteDropdownRef.current, 192));
                                     }
                                     setIsNewNoteOpen(!isNewNoteOpen);
                                     setIsFilterOpen(false);
+                                    setIsInfoOpen(false);
+                                    setIsExportOpen(false);
                                     setIsPinnedOpen(false);
                                 }}
                                 title={readOnly ? 'Read-only shared view' : 'Create a new note'}
@@ -442,11 +651,12 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
 
                             {isNewNoteOpen && createPortal(
                                 <div
-                                    ref={portalMenuRef}
-                                    className="absolute w-48 bg-slate-900 border border-slate-700/80 rounded-xl shadow-xl overflow-hidden z-[60] animate-in fade-in slide-in-from-top-2 p-1"
+                                    ref={newNoteMenuRef}
+                                    className="fixed w-48 bg-slate-900/95 backdrop-blur-xl border border-slate-700/90 rounded-2xl shadow-2xl overflow-hidden z-[9999] animate-in fade-in slide-in-from-top-2 p-1.5 before:content-[''] before:absolute before:-top-3 before:left-0 before:right-0 before:h-3"
                                     style={{ top: newNotePos.top, left: newNotePos.left }}
                                     onMouseEnter={handleNewNoteMouseEnter}
                                     onMouseLeave={handleNewNoteMouseLeave}
+                                    onMouseDown={(e) => e.stopPropagation()}
                                 >
                                     <button
                                         onClick={() => {
@@ -486,6 +696,46 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
                                             <Sparkles className="w-3.5 h-3.5 text-sky-400" />
                                         </div>
                                         Quick Idea
+                                    </button>
+                                    <div className="my-1 border-t border-slate-800" />
+                                    <button
+                                        onClick={() => {
+                                            handleAddWeeklyPlanner();
+                                            setIsNewNoteOpen(false);
+                                            if (window.innerWidth < 1024) setIsMobileMenuOpen(false);
+                                        }}
+                                        className="w-full text-left px-3 py-2 text-xs text-slate-200 hover:bg-slate-800 hover:text-white rounded-lg flex items-center gap-2 transition-colors"
+                                    >
+                                        <div className="w-6 h-6 rounded bg-slate-800 flex items-center justify-center shrink-0">
+                                            <Calendar className="w-3.5 h-3.5 text-orange-400" />
+                                        </div>
+                                        Weekly Planner
+                                    </button>
+                                    <button
+                                        onClick={() => {
+                                            handleAddMeetingNotes();
+                                            setIsNewNoteOpen(false);
+                                            if (window.innerWidth < 1024) setIsMobileMenuOpen(false);
+                                        }}
+                                        className="w-full text-left px-3 py-2 text-xs text-slate-200 hover:bg-slate-800 hover:text-white rounded-lg flex items-center gap-2 transition-colors mt-0.5"
+                                    >
+                                        <div className="w-6 h-6 rounded bg-slate-800 flex items-center justify-center shrink-0">
+                                            <Users className="w-3.5 h-3.5 text-pink-400" />
+                                        </div>
+                                        Meeting Notes
+                                    </button>
+                                    <button
+                                        onClick={() => {
+                                            handleAddKanbanCard();
+                                            setIsNewNoteOpen(false);
+                                            if (window.innerWidth < 1024) setIsMobileMenuOpen(false);
+                                        }}
+                                        className="w-full text-left px-3 py-2 text-xs text-slate-200 hover:bg-slate-800 hover:text-white rounded-lg flex items-center gap-2 transition-colors mt-0.5"
+                                    >
+                                        <div className="w-6 h-6 rounded bg-slate-800 flex items-center justify-center shrink-0">
+                                            <Columns3 className="w-3.5 h-3.5 text-yellow-400" />
+                                        </div>
+                                        Kanban Card
                                     </button>
                                 </div>,
                                 document.body
@@ -527,6 +777,8 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
                             type="text"
                             value={searchQuery}
                             onChange={(e) => onSearchChange(e.target.value)}
+                            onFocus={() => onSearchFocusChange?.(true)}
+                            onBlur={() => onSearchFocusChange?.(false)}
                             placeholder="Search notes..."
                             className="w-full lg:w-36 h-full bg-slate-800/90 text-xs pl-9 lg:pl-8 pr-8 lg:pr-7 rounded-xl border border-slate-700 text-slate-100 placeholder-slate-400 outline-none focus:border-amber-400 lg:focus:w-44 transition-all"
                         />
@@ -552,6 +804,10 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
                             onClick={(e) => {
                                 e.stopPropagation();
                                 if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
+                                setDropdownPos(computeDropdownPos(filterDropdownRef.current, 208));
+                                setIsNewNoteOpen(false);
+                                setIsInfoOpen(false);
+                                setIsExportOpen(false);
                                 setIsFilterOpen((prev) => {
                                     const nextState = !prev;
                                     setIsPinnedOpen(nextState);
@@ -588,7 +844,7 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
                         {/* Dropdown Menu Portal */}
                         {isFilterOpen && createPortal(
                             <div
-                                ref={portalMenuRef}
+                                ref={filterMenuRef}
                                 style={{ top: `${dropdownPos.top}px`, left: `${dropdownPos.left}px` }}
                                 className="fixed z-[9999] w-52 bg-slate-900/95 backdrop-blur-xl border border-slate-700/90 shadow-2xl rounded-2xl p-2 flex flex-col gap-1 text-slate-100 animate-in fade-in zoom-in-95 duration-150 before:content-[''] before:absolute before:-top-3 before:left-0 before:right-0 before:h-3"
                                 onClick={(e) => e.stopPropagation()}
@@ -732,15 +988,109 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
 
                     <div className="w-full h-[1px] lg:w-[1px] lg:h-5 bg-slate-700/80 lg:mx-1 shrink-0" />
 
-                    {/* Backup Download, Upload & Share Buttons */}
-                    <div data-ftue="backup-share" className="flex items-center gap-2 lg:gap-1 shrink-0 w-full lg:w-auto">
+                    {/* Backup Download, PNG Export, Import & Share Buttons */}
+                    <div data-ftue="backup-share" className="flex flex-wrap lg:flex-nowrap items-center gap-2 lg:gap-1 shrink-0 w-full lg:w-auto">
+                        {/* Desktop Export Dropdown (JSON + PNG + Backup Nudge) */}
+                        <div
+                            ref={exportDropdownRef}
+                            className="hidden lg:block relative"
+                            onMouseEnter={handleExportMouseEnter}
+                            onMouseLeave={handleExportMouseLeave}
+                        >
+                            <button
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (exportHoverTimeoutRef.current) clearTimeout(exportHoverTimeoutRef.current);
+                                    setExportPos(computeDropdownPos(exportDropdownRef.current, 212, true));
+                                    setIsFilterOpen(false);
+                                    setIsNewNoteOpen(false);
+                                    setIsInfoOpen(false);
+                                    setIsPinnedOpen(false);
+                                    setIsExportOpen((prev) => !prev);
+                                }}
+                                title={showBackupNudge ? 'Local-only storage: export a backup soon' : 'Export JSON Backup or PNG Image'}
+                                className={`relative flex items-center justify-center gap-1 h-8 px-2.5 text-xs rounded-xl border transition-colors ${isExportOpen
+                                    ? 'bg-slate-700 text-white border-amber-500/50'
+                                    : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                                    }`}
+                            >
+                                <Download className="w-3.5 h-3.5 text-amber-400" />
+                                <span className="hidden md:inline text-xs">Export</span>
+                                <ChevronDown className={`w-3 h-3 text-slate-400 transition-transform ${isExportOpen ? 'rotate-180 text-amber-400' : ''}`} />
+                                {showBackupNudge && (
+                                    <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-slate-900 animate-pulse" />
+                                )}
+                            </button>
+
+                            {isExportOpen && createPortal(
+                                <div
+                                    ref={exportMenuRef}
+                                    style={{ top: `${exportPos.top}px`, left: `${exportPos.left}px` }}
+                                    onMouseEnter={handleExportMouseEnter}
+                                    onMouseLeave={handleExportMouseLeave}
+                                    onMouseDown={(e) => e.stopPropagation()}
+                                    className="fixed z-[9999] w-[212px] flex flex-col bg-slate-900/95 backdrop-blur-xl border border-slate-700/90 rounded-2xl shadow-2xl p-1.5 gap-1 animate-in fade-in zoom-in-95 duration-150 before:content-[''] before:absolute before:-top-3 before:left-0 before:right-0 before:h-3"
+                                >
+                                    <button
+                                        onClick={handleExportBackup}
+                                        className="w-full text-left px-2.5 py-2 text-xs text-slate-200 hover:bg-slate-800 hover:text-white rounded-xl flex items-center gap-2 transition-colors"
+                                    >
+                                        <FileJson className="w-4 h-4 text-amber-400 shrink-0" />
+                                        <div>
+                                            <div className="font-semibold">Export JSON Backup</div>
+                                            <div className="text-[10px] text-slate-400">Restore notes, stickers &amp; media</div>
+                                        </div>
+                                    </button>
+                                    <button
+                                        onClick={handleExportPng}
+                                        className="w-full text-left px-2.5 py-2 text-xs text-slate-200 hover:bg-slate-800 hover:text-white rounded-xl flex items-center gap-2 transition-colors"
+                                    >
+                                        <ImageIcon className="w-4 h-4 text-emerald-400 shrink-0" />
+                                        <div>
+                                            <div className="font-semibold">Export PNG Image</div>
+                                            <div className="text-[10px] text-slate-400">High-res snapshot of board</div>
+                                        </div>
+                                    </button>
+                                    {showBackupNudge && (
+                                        <div className="mt-0.5 p-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[10px] text-amber-200 flex flex-col gap-1">
+                                            <div className="flex items-start gap-1.5 leading-snug">
+                                                <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                                                <span>Notes are saved only in this browser. Back up regularly!</span>
+                                            </div>
+                                            {onDismissBackupNudge && (
+                                                <button
+                                                    onClick={() => onDismissBackupNudge()}
+                                                    className="self-end text-[10px] text-amber-300/80 hover:text-amber-200 underline"
+                                                >
+                                                    Dismiss
+                                                </button>
+                                            )}
+                                        </div>
+                                    )}
+                                </div>,
+                                document.body
+                            )}
+                        </div>
+
+                        {/* Mobile Export Buttons */}
                         <button
                             onClick={handleExportBackup}
                             title="Download JSON Backup (Save notes)"
-                            className="flex-1 lg:flex-none flex items-center justify-center gap-2 lg:gap-1 h-10 lg:h-8 px-3 lg:px-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs rounded-xl border border-slate-700 transition-colors"
+                            className="lg:hidden relative flex-1 flex items-center justify-center gap-1.5 h-10 px-3 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs rounded-xl border border-slate-700 transition-colors"
                         >
-                            <Download className="w-4 h-4 lg:w-3.5 lg:h-3.5 text-amber-400" />
-                            <span className="inline lg:hidden md:inline lg:text-xs">Export</span>
+                            <FileJson className="w-4 h-4 text-amber-400" />
+                            <span>JSON</span>
+                            {showBackupNudge && (
+                                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-slate-900" />
+                            )}
+                        </button>
+                        <button
+                            onClick={handleExportPng}
+                            title="Export Board as PNG Image"
+                            className="lg:hidden flex-1 flex items-center justify-center gap-1.5 h-10 px-3 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs rounded-xl border border-slate-700 transition-colors"
+                        >
+                            <ImageIcon className="w-4 h-4 text-emerald-400" />
+                            <span>PNG</span>
                         </button>
 
                         <button
@@ -820,26 +1170,116 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({
                         <a href="/contact/" className="text-[11px] font-bold text-slate-400 hover:text-amber-400 transition-colors uppercase tracking-widest whitespace-nowrap">Contact</a>
                     </div>
 
-                    {/* Desktop: Sleek Dropdown */}
-                    <div className="hidden lg:flex relative group shrink-0 flex-col items-center w-auto">
-                        <button aria-label="More information and links" className="h-8 w-auto px-2.5 rounded-xl border border-transparent hover:bg-slate-800 text-slate-400 hover:text-white transition-colors text-xs flex items-center justify-center gap-1.5 focus:outline-none group-focus-within:bg-slate-800 group-focus-within:text-white">
-                            <Info className="w-4 h-4 text-emerald-500/80 group-hover:text-amber-400 transition-colors" />
-                            <ChevronDown className="w-3.5 h-3.5 transition-transform group-hover:rotate-180 group-focus-within:rotate-180" />
+                    {/* Desktop: Unified Info Portal Dropdown */}
+                    <div
+                        ref={infoDropdownRef}
+                        className="hidden lg:flex relative shrink-0 flex-col items-center w-auto"
+                        onMouseEnter={handleInfoMouseEnter}
+                        onMouseLeave={handleInfoMouseLeave}
+                    >
+                        <button
+                            aria-label="More information and links"
+                            aria-expanded={isInfoOpen}
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                if (infoHoverTimeoutRef.current) clearTimeout(infoHoverTimeoutRef.current);
+                                setInfoPos(computeDropdownPos(infoDropdownRef.current, 152, true));
+                                setIsFilterOpen(false);
+                                setIsNewNoteOpen(false);
+                                setIsExportOpen(false);
+                                setIsPinnedOpen(false);
+                                setIsInfoOpen((prev) => !prev);
+                            }}
+                            className={`h-8 w-auto px-2.5 rounded-xl border transition-colors text-xs flex items-center justify-center gap-1.5 focus:outline-none ${isInfoOpen
+                                ? 'bg-slate-800 text-white border-slate-700'
+                                : 'border-transparent hover:bg-slate-800 text-slate-400 hover:text-white'
+                                }`}
+                        >
+                            <Info className={`w-4 h-4 transition-colors ${isInfoOpen ? 'text-amber-400' : 'text-emerald-500/80'}`} />
+                            <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isInfoOpen ? 'rotate-180 text-amber-400' : ''}`} />
                         </button>
 
-                        {/* Dropdown Menu */}
-                        <div className="absolute top-full right-0 mt-2 w-36 flex flex-col bg-slate-900/95 backdrop-blur-md border border-slate-700/80 rounded-xl shadow-[0_10px_40px_rgb(0,0,0,0.5)] opacity-0 invisible -translate-y-2 group-hover:opacity-100 group-hover:visible group-hover:translate-y-0 group-focus-within:opacity-100 group-focus-within:visible group-focus-within:translate-y-0 transition-all duration-200 z-[60] overflow-hidden">
-                            <div className="flex flex-col p-1.5 gap-0.5">
-                                <a href="/about/" className="text-xs px-3 py-1.5 text-slate-300 hover:text-amber-400 hover:bg-slate-800/80 rounded-lg transition-colors font-medium text-left">About Us</a>
-                                <a href="/blog/" className="text-xs px-3 py-1.5 text-slate-300 hover:text-amber-400 hover:bg-slate-800/80 rounded-lg transition-colors font-medium text-left">Visit Blog</a>
-                                <a href="/privacy/" className="text-xs px-3 py-1.5 text-slate-300 hover:text-amber-400 hover:bg-slate-800/80 rounded-lg transition-colors font-medium text-left">Privacy Policy</a>
-                                <a href="/terms/" className="text-xs px-3 py-1.5 text-slate-300 hover:text-amber-400 hover:bg-slate-800/80 rounded-lg transition-colors font-medium text-left">Terms of Service</a>
-                                <a href="/contact/" className="text-xs px-3 py-1.5 text-slate-300 hover:text-amber-400 hover:bg-slate-800/80 rounded-lg transition-colors font-medium text-left">Contact Us</a>
-                            </div>
-                        </div>
+                        {isInfoOpen && createPortal(
+                            <div
+                                ref={infoMenuRef}
+                                style={{ top: `${infoPos.top}px`, left: `${infoPos.left}px` }}
+                                onMouseEnter={handleInfoMouseEnter}
+                                onMouseLeave={handleInfoMouseLeave}
+                                onMouseDown={(e) => e.stopPropagation()}
+                                className="fixed z-[9999] w-[152px] flex flex-col bg-slate-900/95 backdrop-blur-xl border border-slate-700/90 rounded-2xl shadow-2xl p-1.5 gap-0.5 animate-in fade-in zoom-in-95 duration-150 before:content-[''] before:absolute before:-top-3 before:left-0 before:right-0 before:h-3"
+                            >
+                                <a href="/about/" onClick={closeDropdown} className="text-xs px-3 py-1.5 text-slate-300 hover:text-amber-400 hover:bg-slate-800/80 rounded-lg transition-colors font-medium text-left">About Us</a>
+                                <a href="/blog/" onClick={closeDropdown} className="text-xs px-3 py-1.5 text-slate-300 hover:text-amber-400 hover:bg-slate-800/80 rounded-lg transition-colors font-medium text-left">Visit Blog</a>
+                                <a href="/privacy/" onClick={closeDropdown} className="text-xs px-3 py-1.5 text-slate-300 hover:text-amber-400 hover:bg-slate-800/80 rounded-lg transition-colors font-medium text-left">Privacy Policy</a>
+                                <a href="/terms/" onClick={closeDropdown} className="text-xs px-3 py-1.5 text-slate-300 hover:text-amber-400 hover:bg-slate-800/80 rounded-lg transition-colors font-medium text-left">Terms of Service</a>
+                                <a href="/contact/" onClick={closeDropdown} className="text-xs px-3 py-1.5 text-slate-300 hover:text-amber-400 hover:bg-slate-800/80 rounded-lg transition-colors font-medium text-left">Contact Us</a>
+                            </div>,
+                            document.body
+                        )}
                     </div>
                 </div>
             </div>
+
+            {/* Safer JSON Import Confirmation Modal (Merge vs Replace) */}
+            {pendingImport && createPortal(
+                <div
+                    onMouseDown={(e) => {
+                        e.stopPropagation();
+                        if (e.target === e.currentTarget) setPendingImport(null);
+                    }}
+                    className="fixed inset-0 z-[10001] bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
+                >
+                    <div className="w-full max-w-sm bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl p-5 text-slate-100 animate-in fade-in zoom-in-95 duration-150">
+                        <div className="flex items-start justify-between gap-3 mb-3">
+                            <div className="flex items-center gap-2">
+                                <div className="w-8 h-8 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center shrink-0">
+                                    <Upload className="w-4 h-4 text-sky-400" />
+                                </div>
+                                <div>
+                                    <h3 className="text-sm font-bold text-white leading-tight">Import Backup</h3>
+                                    <p className="text-[11px] text-slate-400 truncate max-w-[210px]">{pendingImport.fileName}</p>
+                                </div>
+                            </div>
+                            <button
+                                onClick={() => setPendingImport(null)}
+                                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+                            >
+                                <X className="w-4 h-4" />
+                            </button>
+                        </div>
+
+                        <p className="text-xs text-slate-300 leading-relaxed mb-4">
+                            Found <span className="font-bold text-amber-300">{pendingImport.notes.length} note(s)</span>
+                            {pendingImport.stickers.length > 0 && (
+                                <> and <span className="font-bold text-amber-300">{pendingImport.stickers.length} sticker(s)</span></>
+                            )}
+                            . Choose whether to add them to your current board or replace everything.
+                        </p>
+
+                        <div className="flex flex-col gap-2">
+                            <button
+                                onClick={() => executePendingImport('merge')}
+                                className="w-full py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition-colors cursor-pointer"
+                            >
+                                Merge with Current Board
+                            </button>
+                            <button
+                                onClick={() => executePendingImport('replace')}
+                                className="w-full py-2 px-3 rounded-xl bg-rose-950/70 hover:bg-rose-900/80 text-rose-200 border border-rose-500/40 font-semibold text-xs transition-colors cursor-pointer"
+                            >
+                                Replace Current Board
+                            </button>
+                            <button
+                                onClick={() => setPendingImport(null)}
+                                className="w-full py-1.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs transition-colors cursor-pointer"
+                            >
+                                Cancel
+                            </button>
+                        </div>
+                    </div>
+                </div>,
+                document.body
+            )}
         </>
     );
 };
