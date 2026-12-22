@@ -31,6 +31,11 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
+    // Only handle same-origin requests so third-party ad/analytics scripts are untouched
+    if (new URL(event.request.url).origin !== self.location.origin) {
+        return;
+    }
+
     // Navigation requests / asset cache fallback strategy
     if (event.request.mode === 'navigate') {
         event.respondWith(
@@ -42,7 +47,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
         caches.match(event.request).then((response) => {
             return response || fetch(event.request).catch(() => {
-                if (event.request.headers.get('accept').includes('text/html')) {
+                if (event.request.headers.get('accept')?.includes('text/html')) {
                     return caches.match('/index.html');
                 }
             });
