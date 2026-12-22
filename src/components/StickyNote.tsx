@@ -7,6 +7,7 @@ import {
     Bold,
     Italic,
     Underline,
+    Strikethrough,
     List,
     ListOrdered,
     GripHorizontal,
@@ -21,10 +22,14 @@ import {
     Copy,
     ChevronUp,
     ChevronDown,
-    ExternalLink
+    ExternalLink,
+    Download,
+    MoreHorizontal,
+    Trash2
 } from 'lucide-react';
 import type { StickyNote as StickyNoteType, ColorPaletteId } from '../types/note';
 import { COLOR_PROFILES, COLOR_LIST } from '../constants/palettes';
+import { exportNoteToPng } from '../utils/exportBoardPng';
 
 interface StickyNoteProps {
     note: StickyNoteType;
@@ -62,8 +67,9 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
     const [isBold, setIsBold] = useState(false);
     const [isItalic, setIsItalic] = useState(false);
     const [isUnderline, setIsUnderline] = useState(false);
-    const [showColorPicker, setShowColorPicker] = useState(false);
+    const [isStrikethrough, setIsStrikethrough] = useState(false);
     const [showAlarmPicker, setShowAlarmPicker] = useState(false);
+    const [showMoreMenu, setShowMoreMenu] = useState(false);
     const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
     const [showHighlighter, setShowHighlighter] = useState(false);
     const [isFocused, setIsFocused] = useState(false);
@@ -72,14 +78,35 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
     const [titleInput, setTitleInput] = useState(note.title || '');
     const [isRecording, setIsRecording] = useState(false);
     const [showAudioMenu, setShowAudioMenu] = useState(false);
+    const [isExportingPng, setIsExportingPng] = useState(false);
+    const [exportSuccess, setExportSuccess] = useState(false);
     const [isLockFeedback, setIsLockFeedback] = useState(false);
     const lockFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const exportFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const mediaRecorderRef = useRef<MediaRecorder | null>(null);
     const audioChunksRef = useRef<BlobPart[]>([]);
 
     useEffect(() => {
         setTitleInput(note.title || '');
     }, [note.title]);
+
+    useEffect(() => {
+        setAlarmTimeInput(note.reminderTime || '');
+    }, [note.reminderTime]);
+
+    // Ensure active microphone recording is stopped if note unmounts
+    useEffect(() => {
+        return () => {
+            if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+                try {
+                    mediaRecorderRef.current.stream.getTracks().forEach((track) => track.stop());
+                    mediaRecorderRef.current.stop();
+                } catch {
+                    // Ignore cleanup errors
+                }
+            }
+        };
+    }, []);
 
     // Localized Keyword Shortcuts for single-click Focus
     useEffect(() => {
@@ -132,9 +159,9 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
     const [localSize, setLocalSize] = useState({ width: note.width, height: note.height });
 
     const noteRef = useRef<HTMLDivElement>(null);
-    const colorPickerRef = useRef<HTMLDivElement>(null);
+    const moreMenuRef = useRef<HTMLDivElement>(null);
+    const moreBtnRef = useRef<HTMLButtonElement>(null);
     const alarmPickerRef = useRef<HTMLDivElement>(null);
-    const colorBtnRef = useRef<HTMLButtonElement>(null);
     const alarmBtnRef = useRef<HTMLButtonElement>(null);
     const editableRef = useRef<HTMLDivElement>(null);
     const highlighterRef = useRef<HTMLDivElement>(null);
@@ -148,13 +175,13 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
     const currentSizeRef = useRef({ width: note.width, height: note.height });
 
     useEffect(() => {
-        if (!showColorPicker && !showAlarmPicker && !showDeleteConfirm && !showHighlighter && !showAudioMenu && !isFocused) return;
+        if (!showMoreMenu && !showAlarmPicker && !showDeleteConfirm && !showHighlighter && !showAudioMenu && !isFocused) return;
 
         const handleClickOutside = (e: MouseEvent | TouchEvent) => {
             const targetNode = e.target as Node;
 
-            if (showColorPicker && !colorPickerRef.current?.contains(targetNode) && !colorBtnRef.current?.contains(targetNode)) {
-                setShowColorPicker(false);
+            if (showMoreMenu && !moreMenuRef.current?.contains(targetNode) && !moreBtnRef.current?.contains(targetNode)) {
+                setShowMoreMenu(false);
             }
             if (showAlarmPicker && !alarmPickerRef.current?.contains(targetNode) && !alarmBtnRef.current?.contains(targetNode)) {
                 setShowAlarmPicker(false);
@@ -173,26 +200,45 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
             }
         };
 
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                setShowMoreMenu(false);
+                setShowAlarmPicker(false);
+                setShowDeleteConfirm(false);
+                setShowHighlighter(false);
+                setShowAudioMenu(false);
+            }
+        };
+
         document.addEventListener('mousedown', handleClickOutside);
         document.addEventListener('touchstart', handleClickOutside);
+        window.addEventListener('keydown', handleKeyDown);
         return () => {
             document.removeEventListener('mousedown', handleClickOutside);
             document.removeEventListener('touchstart', handleClickOutside);
+            window.removeEventListener('keydown', handleKeyDown);
         };
-    }, [showColorPicker, showAlarmPicker, showDeleteConfirm, showHighlighter, showAudioMenu, isFocused]);
+    }, [showMoreMenu, showAlarmPicker, showDeleteConfirm, showHighlighter, showAudioMenu, isFocused]);
 
-    // Track active text formatting (B, I, U) based on cursor position
+    // Track active text formatting (B, I, U, S) based on cursor position inside this note
+    const syncFormattingState = useCallback(() => {
+        if (!editableRef.current) return;
+        const sel = window.getSelection();
+        const isInsideEditor =
+            document.activeElement === editableRef.current ||
+            Boolean(sel && sel.rangeCount > 0 && editableRef.current.contains(sel.anchorNode));
+        if (!isInsideEditor) return;
+
+        setIsBold(document.queryCommandState('bold'));
+        setIsItalic(document.queryCommandState('italic'));
+        setIsUnderline(document.queryCommandState('underline'));
+        setIsStrikethrough(document.queryCommandState('strikeThrough'));
+    }, []);
+
     useEffect(() => {
-        const handleSelectionChange = () => {
-            if (isFocused || document.activeElement === editableRef.current) {
-                setIsBold(document.queryCommandState('bold'));
-                setIsItalic(document.queryCommandState('italic'));
-                setIsUnderline(document.queryCommandState('underline'));
-            }
-        };
-        document.addEventListener('selectionchange', handleSelectionChange);
-        return () => document.removeEventListener('selectionchange', handleSelectionChange);
-    }, [isFocused]);
+        document.addEventListener('selectionchange', syncFormattingState);
+        return () => document.removeEventListener('selectionchange', syncFormattingState);
+    }, [syncFormattingState]);
 
     const toggleRecording = async () => {
         if (isRecording) {
@@ -460,8 +506,37 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
     useEffect(() => {
         return () => {
             if (lockFeedbackTimerRef.current) clearTimeout(lockFeedbackTimerRef.current);
+            if (exportFeedbackTimerRef.current) clearTimeout(exportFeedbackTimerRef.current);
         };
     }, []);
+
+    const handleDownloadNotePng = useCallback(async (e: React.MouseEvent) => {
+        e.stopPropagation();
+        if (isExportingPng) return;
+        setIsExportingPng(true);
+        try {
+            // Prefer live DOM content if user is mid-edit before the 300ms save debounce settles
+            const noteSnapshot: StickyNoteType = editableRef.current
+                ? {
+                    ...note,
+                    text: editableRef.current.innerText || note.text,
+                    richTextHtml: editableRef.current.innerHTML || note.richTextHtml,
+                }
+                : note;
+            await exportNoteToPng(noteSnapshot);
+            setExportSuccess(true);
+            if (exportFeedbackTimerRef.current) clearTimeout(exportFeedbackTimerRef.current);
+            exportFeedbackTimerRef.current = setTimeout(() => {
+                setExportSuccess(false);
+                exportFeedbackTimerRef.current = null;
+            }, 1400);
+        } catch (err) {
+            console.error('Failed to export sticky note PNG:', err);
+            alert('Could not download note image: ' + (err as Error).message);
+        } finally {
+            setIsExportingPng(false);
+        }
+    }, [isExportingPng, note]);
 
     const handleDragStart = (e: React.MouseEvent | React.TouchEvent) => {
         if (readOnly) return;
@@ -560,11 +635,15 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
         }
         setIsDragging(false);
         isDraggingRef.current = false;
-        setLocalPos({ x: currentPosRef.current.x, y: currentPosRef.current.y });
+        const finalX = currentPosRef.current.x;
+        const finalY = currentPosRef.current.y;
+        setLocalPos({ x: finalX, y: finalY });
         if (note.id !== undefined) {
             onDragMove?.(note.id, null);
         }
-        onUpdateSpatial(note.id!, { x: currentPosRef.current.x, y: currentPosRef.current.y });
+        if (finalX !== dragStartRef.current.noteX || finalY !== dragStartRef.current.noteY) {
+            onUpdateSpatial(note.id!, { x: finalX, y: finalY });
+        }
     }, [isDragging, note.id, onDragMove, onUpdateSpatial]);
 
     // RESIZE LOGIC (Bottom-right handle)
@@ -628,8 +707,12 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
         setIsResizing(false);
         isResizingRef.current = false;
 
-        setLocalSize({ width: currentSizeRef.current.width, height: currentSizeRef.current.height });
-        onUpdateSpatial(note.id!, { width: currentSizeRef.current.width, height: currentSizeRef.current.height });
+        const finalW = currentSizeRef.current.width;
+        const finalH = currentSizeRef.current.height;
+        setLocalSize({ width: finalW, height: finalH });
+        if (finalW !== resizeStartRef.current.width || finalH !== resizeStartRef.current.height) {
+            onUpdateSpatial(note.id!, { width: finalW, height: finalH });
+        }
     }, [note.id, onUpdateSpatial]);
 
     // Stable Listener References
@@ -676,12 +759,14 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
         window.addEventListener('mouseup', onEnd);
         window.addEventListener('touchmove', onMove, { passive: false });
         window.addEventListener('touchend', onEnd);
+        window.addEventListener('touchcancel', onEnd);
 
         return () => {
             window.removeEventListener('mousemove', onMove);
             window.removeEventListener('mouseup', onEnd);
             window.removeEventListener('touchmove', onMove);
             window.removeEventListener('touchend', onEnd);
+            window.removeEventListener('touchcancel', onEnd);
         };
     }, [isDragging]);
 
@@ -696,12 +781,14 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
         window.addEventListener('mouseup', onEnd);
         window.addEventListener('touchmove', onMove, { passive: false });
         window.addEventListener('touchend', onEnd);
+        window.addEventListener('touchcancel', onEnd);
 
         return () => {
             window.removeEventListener('mousemove', onMove);
             window.removeEventListener('mouseup', onEnd);
             window.removeEventListener('touchmove', onMove);
             window.removeEventListener('touchend', onEnd);
+            window.removeEventListener('touchcancel', onEnd);
         };
     }, [isResizing]);
 
@@ -755,6 +842,11 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
     };
 
     const handleEditableKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+        if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'x') {
+            e.preventDefault();
+            formatText('strikeThrough');
+            return;
+        }
         if (e.key === 'Enter') {
             const activeUl = getActiveUL();
             if (activeUl && activeUl.classList.contains('checklist-list')) {
@@ -819,6 +911,7 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
         }
 
         document.execCommand(command, false, value);
+        syncFormattingState();
         handleContentInput();
     };
 
@@ -855,7 +948,7 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
     // Color Switcher
     const selectColor = (colorId: ColorPaletteId) => {
         onUpdateImmediate(note.id!, { color: colorId });
-        setShowColorPicker(false);
+        setShowMoreMenu(false);
     };
 
     // Save Reminder Alarm
@@ -876,7 +969,9 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
         setShowAlarmPicker(false);
     };
 
-    const isAlarmDue = note.reminderTime && new Date(note.reminderTime).getTime() <= Date.now();
+    const alarmTimestamp = note.reminderTime ? new Date(note.reminderTime).getTime() : NaN;
+    const hasValidAlarm = !Number.isNaN(alarmTimestamp);
+    const isAlarmDue = hasValidAlarm && alarmTimestamp <= Date.now();
 
     const detectedUrls = useMemo(() => {
         if (!note.text) return [];
@@ -952,7 +1047,7 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                         if (note.id !== undefined) onDelete(note.id);
                     }}
                     title="Delete Note"
-                    className={`absolute -top-2.5 -right-2.5 w-6 h-6 rounded-full bg-slate-900 text-white border-2 border-white flex items-center justify-center hover:bg-red-600 transition-all duration-150 shadow-lg hover:scale-110 cursor-pointer z-50 text-[11px] font-bold ${isFocused ? 'opacity-100 pointer-events-auto' : 'opacity-0 lg:opacity-0 group-hover:opacity-100'
+                    className={`absolute -top-2.5 -right-2.5 w-6 h-6 rounded-full bg-slate-900 text-white border-2 border-white flex items-center justify-center hover:bg-red-600 transition-all duration-150 shadow-lg hover:scale-110 cursor-pointer z-50 text-[11px] font-bold ${isFocused ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto'
                         }`}
                 >
                     ✕
@@ -1071,6 +1166,143 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                 </div>
             )}
 
+            {/* Floating More Options Popover (Outside overflow-hidden wrapper so collapsed/short notes never clip it) */}
+            {showMoreMenu && !readOnly && (
+                <div
+                    ref={moreMenuRef}
+                    onClick={(e) => e.stopPropagation()}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onTouchStart={(e) => e.stopPropagation()}
+                    style={{
+                        transform: `rotate(${-note.rotation}deg)`,
+                    }}
+                    className="absolute top-10 right-2 z-[60] bg-slate-900/95 backdrop-blur-xl text-slate-100 p-2 rounded-2xl shadow-2xl border border-slate-700/90 w-52 pointer-events-auto select-none font-sans"
+                >
+                    {/* Inline Color Swatches */}
+                    <div className="px-1.5 pt-0.5 pb-2 border-b border-slate-800 mb-1.5">
+                        <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                            <Palette className="w-3 h-3" /> Color
+                        </div>
+                        <div className="flex items-center justify-between gap-1">
+                            {COLOR_LIST.map((profile) => (
+                                <button
+                                    key={profile.id}
+                                    type="button"
+                                    onClick={() => selectColor(profile.id)}
+                                    title={profile.name}
+                                    aria-label={`Change color to ${profile.name}`}
+                                    style={{ backgroundColor: profile.headerHex }}
+                                    className={`w-6 h-6 rounded-full transition-all flex items-center justify-center cursor-pointer shadow-sm ${note.color === profile.id
+                                        ? 'ring-2 ring-white ring-offset-2 ring-offset-slate-900 scale-110'
+                                        : 'opacity-85 hover:opacity-100 hover:scale-110'
+                                        }`}
+                                >
+                                    {note.color === profile.id && (
+                                        <Check className="w-3 h-3 text-slate-950 stroke-[3]" />
+                                    )}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+
+                    <div className="flex flex-col gap-0.5 text-xs">
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setShowMoreMenu(false);
+                                setShowAlarmPicker(true);
+                                setShowAudioMenu(false);
+                            }}
+                            className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 hover:text-white transition-colors cursor-pointer"
+                        >
+                            <span className="flex items-center gap-2">
+                                <Bell className={`w-3.5 h-3.5 ${note.reminderTime ? 'text-amber-400' : 'text-slate-400'}`} />
+                                {hasValidAlarm ? 'Edit Reminder' : 'Set Reminder'}
+                            </span>
+                            {hasValidAlarm && (
+                                <span className="text-[10px] font-mono text-amber-300">
+                                    {new Date(alarmTimestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                </span>
+                            )}
+                        </button>
+
+                        {onDuplicate && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setShowMoreMenu(false);
+                                    onDuplicate(note.id!);
+                                }}
+                                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 hover:text-white transition-colors cursor-pointer"
+                            >
+                                <span className="flex items-center gap-2">
+                                    <Copy className="w-3.5 h-3.5 text-slate-400" />
+                                    Duplicate
+                                </span>
+                                <span className="text-[10px] font-mono text-slate-500">Ctrl+D</span>
+                            </button>
+                        )}
+
+                        <button
+                            type="button"
+                            onClick={handleDownloadNotePng}
+                            disabled={isExportingPng}
+                            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                            {exportSuccess ? (
+                                <>
+                                    <Check className="w-3.5 h-3.5 text-emerald-400 stroke-[2.6]" />
+                                    <span className="text-emerald-300 font-semibold">Downloaded!</span>
+                                </>
+                            ) : (
+                                <>
+                                    <Download className="w-3.5 h-3.5 text-sky-400" />
+                                    <span>Download as PNG</span>
+                                </>
+                            )}
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setShowMoreMenu(false);
+                                onUpdateImmediate(note.id!, { isCollapsed: !note.isCollapsed });
+                            }}
+                            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 hover:text-white transition-colors cursor-pointer"
+                        >
+                            {note.isCollapsed ? (
+                                <>
+                                    <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                                    <span>Expand Note</span>
+                                </>
+                            ) : (
+                                <>
+                                    <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
+                                    <span>Fold Note</span>
+                                </>
+                            )}
+                        </button>
+
+                        {!note.isPinned && (
+                            <>
+                                <div className="h-px bg-slate-800 my-1" />
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setShowMoreMenu(false);
+                                        if (note.id !== undefined) onDelete(note.id);
+                                    }}
+                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-rose-950/80 text-rose-300 hover:text-rose-200 transition-colors cursor-pointer"
+                                >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <span>Delete Note</span>
+                                </button>
+                            </>
+                        )}
+                    </div>
+                </div>
+            )}
+
             {/* Inner Content Wrapper (Clips content inside note boundaries) */}
             <div className={`w-full h-full rounded-[5px] flex flex-col overflow-hidden relative ${isLockFeedback ? 'animate-locked-nudge' : ''}`}>
 
@@ -1082,9 +1314,9 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                     onTouchEnd={handleHeaderTouchEnd}
                     onTouchCancel={handleHeaderTouchEnd}
                     style={{ backgroundColor: colorProfile.headerHex }}
-                    className={`min-h-[36px] px-3 py-1 rounded-t-[5px] flex items-center justify-between border-b border-black/10 ${readOnly ? 'cursor-default' : note.isPinned ? 'cursor-not-allowed' : 'cursor-move'}`}
+                    className={`h-9 px-2.5 rounded-t-[5px] flex items-center justify-between gap-1.5 border-b border-black/10 shrink-0 ${readOnly ? 'cursor-default' : note.isPinned ? 'cursor-not-allowed' : 'cursor-move'}`}
                 >
-                    <div className="flex items-center gap-1.5 opacity-100 min-w-0 flex-1 py-0.5">
+                    <div className="flex items-center gap-1.5 opacity-100 min-w-0 flex-1">
                         {note.isPinned ? (
                             <span
                                 title="Locked in place — click Pin to unlock"
@@ -1115,17 +1347,17 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                                 </svg>
                             </span>
                         ) : (
-                            <GripHorizontal className="w-4 h-4 text-black/80 stroke-[2.2] shrink-0 self-center" />
+                            <GripHorizontal className="w-4 h-4 text-black/75 stroke-[2.2] shrink-0 self-center" />
                         )}
                         {isEditingTitle && !readOnly ? (
-                            <textarea
-                                rows={1}
+                            <input
+                                type="text"
                                 value={titleInput}
                                 placeholder="POST-IT"
                                 onChange={(e) => setTitleInput(e.target.value)}
                                 onFocus={(e) => e.currentTarget.select()}
                                 onKeyDown={(e) => {
-                                    if (e.key === 'Enter' && !e.shiftKey) {
+                                    if (e.key === 'Enter') {
                                         e.preventDefault();
                                         handleSaveTitle();
                                     }
@@ -1138,7 +1370,7 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                                 autoFocus
                                 onMouseDown={(e) => e.stopPropagation()}
                                 onClick={(e) => e.stopPropagation()}
-                                className="bg-white/90 border border-black/40 rounded px-1.5 py-0.5 text-xs font-black uppercase tracking-wider text-black placeholder:text-black/40 outline-none w-full resize-none whitespace-pre-wrap break-words overflow-hidden shadow-inner leading-tight"
+                                className="bg-white/90 border border-black/40 rounded px-1.5 py-0.5 text-xs font-black uppercase tracking-wider text-black placeholder:text-black/40 outline-none w-full min-w-0 shadow-inner leading-tight"
                             />
                         ) : (
                             <span
@@ -1152,79 +1384,75 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                                     e.stopPropagation();
                                     startEditingTitle();
                                 }}
-                                title={readOnly ? undefined : "Click to edit header title"}
-                                className={`text-xs font-bold uppercase tracking-wider text-slate-900 px-1 py-0.5 rounded transition-colors border border-transparent flex items-center gap-1 break-words whitespace-normal leading-tight group/title ${readOnly ? '' : 'hover:bg-black/10 cursor-pointer hover:border-black/20'}`}
+                                title={readOnly ? (note.title || 'POST-IT') : `${note.title || 'POST-IT'} — click to edit title`}
+                                className={`text-xs font-bold uppercase tracking-wider text-slate-900 px-1 py-0.5 rounded transition-colors border border-transparent flex items-center gap-1 min-w-0 max-w-full leading-tight group/title ${readOnly ? '' : 'hover:bg-black/10 cursor-pointer hover:border-black/20'}`}
                             >
-                                <span className="break-words line-clamp-2">{note.title || 'POST-IT'}</span>
-                                {!readOnly && <span className="opacity-0 group-hover/title:opacity-100 text-[10px] shrink-0 self-start">✏️</span>}
+                                <span className="truncate">{note.title || 'POST-IT'}</span>
                             </span>
                         )}
                     </div>
 
                     {/* Action Controls */}
-                    {!readOnly && (
-                        <div className="flex items-center gap-1">
-                        {/* Alarm Badge / Button */}
-                        <button
-                            ref={alarmBtnRef}
-                            onClick={(e) => {
-                                e.stopPropagation();
-                                setShowAlarmPicker(!showAlarmPicker);
-                                setShowColorPicker(false);
-                            }}
-                            title={note.reminderTime ? `Reminder: ${new Date(note.reminderTime).toLocaleString()}` : "Set Reminder"}
-                            className={`p-1 rounded hover:bg-black/10 transition-colors relative ${note.reminderTime ? 'text-rose-800 font-bold' : 'text-black/80 hover:text-black'
-                                }`}
-                        >
-                            <Bell className="w-3.5 h-3.5 stroke-[2.2]" />
-                            {note.reminderTime && (
-                                <span className={`absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full ${isAlarmDue ? 'bg-red-600 animate-ping' : 'bg-amber-500'
-                                    }`} />
-                            )}
-                        </button>
-
-                        {/* Color Picker Button */}
-                        <button
-                            ref={colorBtnRef}
-                            onClick={(e) => {
-                                e.stopPropagation();
-                                setShowColorPicker(!showColorPicker);
-                                setShowAlarmPicker(false);
-                            }}
-                            title="Change Note Color"
-                            className="p-1 rounded text-black/80 hover:text-black hover:bg-black/10 transition-colors"
-                        >
-                            <Palette className="w-3.5 h-3.5 stroke-[2.2]" />
-                        </button>
-
-                        {/* Duplicate Button */}
-                        {onDuplicate && (
+                    <div className="flex items-center gap-0.5 shrink-0">
+                        {/* Download Note as PNG Button (also available in read-only shared view) */}
+                        {readOnly && (
                             <button
+                                type="button"
+                                onMouseDown={(e) => e.stopPropagation()}
+                                onClick={handleDownloadNotePng}
+                                disabled={isExportingPng}
+                                title={exportSuccess ? 'Image downloaded!' : 'Download Note as PNG'}
+                                aria-label="Download Note as PNG"
+                                className="p-1 rounded text-black/80 hover:text-black hover:bg-black/10 transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                                {exportSuccess ? (
+                                    <Check className="w-3.5 h-3.5 stroke-[2.6] text-emerald-900" />
+                                ) : (
+                                    <Download className="w-3.5 h-3.5 stroke-[2.2]" />
+                                )}
+                            </button>
+                        )}
+                    {!readOnly && (
+                        <>
+                        {/* Active Alarm Indicator Button (only shown when a reminder is set) */}
+                        {hasValidAlarm && (
+                            <button
+                                ref={alarmBtnRef}
+                                type="button"
                                 onClick={(e) => {
                                     e.stopPropagation();
-                                    onDuplicate(note.id!);
+                                    onBringToFront(note.id!);
+                                    setShowAlarmPicker(!showAlarmPicker);
+                                    setShowMoreMenu(false);
+                                    setShowAudioMenu(false);
                                 }}
-                                title="Duplicate Note (Ctrl+D)"
-                                className="p-1 rounded text-black/75 hover:text-black hover:bg-black/10 transition-colors"
+                                title={`Reminder: ${new Date(alarmTimestamp).toLocaleString()}`}
+                                aria-label="Edit reminder alarm"
+                                className="p-1 rounded hover:bg-black/10 transition-colors relative text-slate-900 cursor-pointer"
                             >
-                                <Copy className="w-3.5 h-3.5 stroke-[2.2]" />
+                                <Bell className="w-3.5 h-3.5 stroke-[2.4]" />
+                                <span className={`absolute top-0 right-0 w-2 h-2 rounded-full ring-1 ring-white ${isAlarmDue ? 'bg-red-600 animate-ping' : 'bg-amber-500'}`} />
                             </button>
                         )}
 
-                        {/* Collapse / Fold Button */}
+                        {/* More Options Overflow Menu Button */}
                         <button
+                            ref={moreBtnRef}
+                            type="button"
+                            onMouseDown={(e) => e.stopPropagation()}
                             onClick={(e) => {
                                 e.stopPropagation();
-                                onUpdateImmediate(note.id!, { isCollapsed: !note.isCollapsed });
+                                onBringToFront(note.id!);
+                                setShowMoreMenu((prev) => !prev);
+                                setShowAlarmPicker(false);
+                                setShowAudioMenu(false);
                             }}
-                            title={note.isCollapsed ? "Expand Note" : "Fold Note"}
-                            className="p-1 rounded text-black/75 hover:text-black hover:bg-black/10 transition-colors"
+                            title="More actions (Color, Reminder, Duplicate, Download PNG, Fold)"
+                            aria-label="More note actions"
+                            aria-expanded={showMoreMenu}
+                            className={`p-1 rounded transition-colors cursor-pointer ${showMoreMenu ? 'bg-black/15 text-slate-950' : 'text-slate-900/80 hover:text-slate-950 hover:bg-black/10'}`}
                         >
-                            {note.isCollapsed ? (
-                                <ChevronDown className="w-3.5 h-3.5 stroke-[2.4]" />
-                            ) : (
-                                <ChevronUp className="w-3.5 h-3.5 stroke-[2.4]" />
-                            )}
+                            <MoreHorizontal className="w-4 h-4 stroke-[2.4]" />
                         </button>
 
                         {/* Pin Button */}
@@ -1258,8 +1486,9 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                                 </div>
                             )}
                         </div>
-                    </div>
+                        </>
                     )}
+                    </div>
                 </div>
 
                 {/* Floating Delete Confirmation Popover */}
@@ -1291,32 +1520,6 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                     </div>
                 )}
 
-                {/* Floating Color Palette Popover */}
-                {showColorPicker && (
-                    <div
-                        ref={colorPickerRef}
-                        onClick={(e) => e.stopPropagation()}
-                        className="absolute top-10 right-2 z-50 bg-slate-900 text-white p-2 rounded-xl shadow-2xl border border-slate-700/80 flex gap-2 animate-fade-in"
-                    >
-                        {COLOR_LIST.map((profile) => (
-                            <button
-                                key={profile.id}
-                                onClick={() => selectColor(profile.id)}
-                                title={profile.name}
-                                style={{ backgroundColor: profile.headerHex }}
-                                className={`w-6 h-6 rounded-full transition-all flex items-center justify-center cursor-pointer shadow-sm ${note.color === profile.id
-                                    ? 'ring-2 ring-white ring-offset-2 ring-offset-slate-900 scale-110'
-                                    : 'opacity-80 hover:opacity-100 hover:scale-105'
-                                    }`}
-                            >
-                                {note.color === profile.id && (
-                                    <Check className="w-3.5 h-3.5 text-slate-950 stroke-[3]" />
-                                )}
-                            </button>
-                        ))}
-                    </div>
-                )}
-
                 {/* Content Editable Body Area (Keep mounted via CSS hidden so folding never loses DOM content) */}
                 <div className={note.isCollapsed ? 'hidden' : 'p-3 flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col'}>
                     <div
@@ -1332,12 +1535,32 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                     />
                 </div>
 
-                {/* Clickable Links Strip */}
-                {!note.isCollapsed && detectedUrls.length > 0 && (
+                {/* Clickable Links & Alarm Indicator Strip */}
+                {!note.isCollapsed && (detectedUrls.length > 0 || hasValidAlarm) && (
                     <div
                         onMouseDown={(e) => e.stopPropagation()}
                         className="px-2.5 pb-1.5 flex flex-wrap items-center gap-1"
                     >
+                        {hasValidAlarm && (
+                            <button
+                                type="button"
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    onBringToFront(note.id!);
+                                    setShowAlarmPicker(true);
+                                    setShowMoreMenu(false);
+                                    setShowAudioMenu(false);
+                                }}
+                                title="Edit or clear reminder alarm"
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold border transition-colors cursor-pointer ${isAlarmDue
+                                    ? 'bg-rose-500/20 text-rose-900 border-rose-500/40'
+                                    : 'bg-black/10 hover:bg-black/20 text-slate-900 border-black/10'
+                                    }`}
+                            >
+                                <Clock className="w-2.5 h-2.5 shrink-0 text-rose-800" />
+                                <span>{new Date(alarmTimestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                            </button>
+                        )}
                         {detectedUrls.map((url) => {
                             let label = url;
                             try {
@@ -1369,54 +1592,81 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                     onMouseDown={(e) => e.preventDefault()}
                     className={`overflow-hidden transition-all duration-200 ease-out bg-black/10 text-black text-xs font-semibold ${isFocused ? 'max-h-24 opacity-100' : 'max-h-0 opacity-0 group-hover:max-h-24 group-hover:opacity-100 focus-within:max-h-24 focus-within:opacity-100'
                         }`}>
-                    <div className="px-2 py-1 flex flex-wrap items-center gap-1 border-t border-black/15">
+                    <div className="pl-1.5 pr-4 py-1 flex flex-wrap items-center gap-0.5 border-t border-black/15">
                         <button
-                            onClick={() => { formatText('bold'); setIsBold(document.queryCommandState('bold')); }}
-                            title="Bold"
+                            type="button"
+                            onClick={() => formatText('bold')}
+                            title="Bold (Ctrl+B)"
+                            aria-label="Bold"
+                            aria-pressed={isBold}
                             className={`p-1 rounded font-bold transition-colors ${isBold ? 'bg-black/20 text-black shadow-inner shadow-black/10' : 'hover:bg-black/15 text-black/80 hover:text-black'}`}
                         >
                             <Bold className="w-3.5 h-3.5 stroke-[2.5]" />
                         </button>
                         <button
-                            onClick={() => { formatText('italic'); setIsItalic(document.queryCommandState('italic')); }}
-                            title="Italic"
+                            type="button"
+                            onClick={() => formatText('italic')}
+                            title="Italic (Ctrl+I)"
+                            aria-label="Italic"
+                            aria-pressed={isItalic}
                             className={`p-1 rounded italic transition-colors ${isItalic ? 'bg-black/20 text-black shadow-inner shadow-black/10' : 'hover:bg-black/15 text-black/80 hover:text-black'}`}
                         >
                             <Italic className="w-3.5 h-3.5 stroke-[2.5]" />
                         </button>
                         <button
-                            onClick={() => { formatText('underline'); setIsUnderline(document.queryCommandState('underline')); }}
-                            title="Underline"
+                            type="button"
+                            onClick={() => formatText('underline')}
+                            title="Underline (Ctrl+U)"
+                            aria-label="Underline"
+                            aria-pressed={isUnderline}
                             className={`p-1 rounded underline transition-colors ${isUnderline ? 'bg-black/20 text-black shadow-inner shadow-black/10' : 'hover:bg-black/15 text-black/80 hover:text-black'}`}
                         >
                             <Underline className="w-3.5 h-3.5 stroke-[2.5]" />
                         </button>
+                        <button
+                            type="button"
+                            onClick={() => formatText('strikeThrough')}
+                            title="Strikethrough (Ctrl+Shift+X)"
+                            aria-label="Strikethrough"
+                            aria-pressed={isStrikethrough}
+                            className={`p-1 rounded line-through transition-colors ${isStrikethrough ? 'bg-black/20 text-black shadow-inner shadow-black/10' : 'hover:bg-black/15 text-black/80 hover:text-black'}`}
+                        >
+                            <Strikethrough className="w-3.5 h-3.5 stroke-[2.5]" />
+                        </button>
                         <div className="w-[1px] h-3 bg-black/30 mx-0.5" />
                         <button
+                            type="button"
                             onClick={() => formatText('insertUnorderedList')}
                             title="Bullet List"
+                            aria-label="Bullet List"
                             className="p-1 rounded hover:bg-black/15 text-black"
                         >
                             <List className="w-3.5 h-3.5 stroke-[2.2]" />
                         </button>
                         <button
+                            type="button"
                             onClick={() => formatText('insertOrderedList')}
                             title="Numbered List"
+                            aria-label="Numbered List"
                             className="p-1 rounded hover:bg-black/15 text-black"
                         >
                             <ListOrdered className="w-3.5 h-3.5 stroke-[2.2]" />
                         </button>
                         <button
+                            type="button"
                             onClick={insertChecklist}
                             title="Circle Tick Checklist"
+                            aria-label="Checklist"
                             className="p-1 rounded hover:bg-black/15 text-black"
                         >
                             <CheckSquare className="w-3.5 h-3.5 stroke-[2.2]" />
                         </button>
                         <div className="w-[1px] h-3 bg-black/30 mx-0.5" />
                         <button
+                            type="button"
                             onClick={() => fileInputRef.current?.click()}
                             title="Insert File or Image"
+                            aria-label="Insert Image"
                             className="p-1 rounded hover:bg-black/15 flex items-center justify-center text-black"
                         >
                             <ImageIcon className="w-3.5 h-3.5 stroke-[2.2]" />
@@ -1437,15 +1687,20 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                         />
                         <button
                             ref={audioBtnRef}
+                            type="button"
                             onClick={(e) => {
                                 e.stopPropagation();
+                                onBringToFront(note.id!);
                                 if (isRecording) {
                                     toggleRecording();
                                 } else {
                                     setShowAudioMenu(!showAudioMenu);
+                                    setShowMoreMenu(false);
+                                    setShowAlarmPicker(false);
                                 }
                             }}
                             title={isRecording ? "Stop Recording" : "Voice Options"}
+                            aria-label={isRecording ? "Stop Recording" : "Voice Options"}
                             className={`p-1 rounded flex items-center justify-center transition-colors ${isRecording ? 'text-rose-600 bg-rose-100/50 hover:bg-rose-100 animate-pulse outline-none ring-2 ring-rose-500/50' : 'hover:bg-black/15 text-black'}`}
                         >
                             <Mic className="w-3.5 h-3.5 stroke-[2.2]" />
@@ -1453,6 +1708,7 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                         <div className="w-[1px] h-3 bg-black/30 mx-0.5" />
                         <div ref={highlighterRef} className={`flex items-center h-[26px] outline-none rounded-full transition-colors ${showHighlighter ? 'bg-black/15' : 'hover:bg-black/10'}`}>
                             <button
+                                type="button"
                                 onClick={(e) => { e.preventDefault(); setShowHighlighter(!showHighlighter); }}
                                 className="p-1 px-1.5 text-black flex items-center justify-center shrink-0 w-[26px]"
                                 title="Highlight Text"
@@ -1463,30 +1719,35 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                             <div className={`flex items-center justify-start overflow-hidden h-full transition-all duration-300 ease-out shrink-0 ${showHighlighter ? 'w-[90px] opacity-100' : 'w-0 opacity-0'}`}>
                                 <div className="flex items-center gap-1 w-[90px] shrink-0 pr-1">
                                     <button
+                                        type="button"
                                         onClick={() => { applyHighlight('#fef08a'); setShowHighlighter(false); }}
                                         title="Yellow Highlight"
                                         className="w-3.5 h-3.5 rounded-full hover:scale-110 shadow-[0_0_2px_rgba(0,0,0,0.3)] border border-black/20 transition-transform shrink-0"
                                         style={{ backgroundColor: '#fef08a' }}
                                     />
                                     <button
+                                        type="button"
                                         onClick={() => { applyHighlight('#bbf7d0'); setShowHighlighter(false); }}
                                         title="Green Highlight"
                                         className="w-3.5 h-3.5 rounded-full hover:scale-110 shadow-[0_0_2px_rgba(0,0,0,0.3)] border border-black/20 transition-transform shrink-0"
                                         style={{ backgroundColor: '#bbf7d0' }}
                                     />
                                     <button
+                                        type="button"
                                         onClick={() => { applyHighlight('#fbcfe8'); setShowHighlighter(false); }}
                                         title="Pink Highlight"
                                         className="w-3.5 h-3.5 rounded-full hover:scale-110 shadow-[0_0_2px_rgba(0,0,0,0.3)] border border-black/20 transition-transform shrink-0"
                                         style={{ backgroundColor: '#fbcfe8' }}
                                     />
                                     <button
+                                        type="button"
                                         onClick={() => { applyHighlight('#bfdbfe'); setShowHighlighter(false); }}
                                         title="Blue Highlight"
                                         className="w-3.5 h-3.5 rounded-full hover:scale-110 shadow-[0_0_2px_rgba(0,0,0,0.3)] border border-black/20 transition-transform shrink-0"
                                         style={{ backgroundColor: '#bfdbfe' }}
                                     />
                                     <button
+                                        type="button"
                                         onClick={() => { applyHighlight('transparent'); setShowHighlighter(false); }}
                                         title="Clear Highlight"
                                         className="w-3.5 h-3.5 rounded-full bg-white flex items-center justify-center hover:scale-110 shadow-[0_0_2px_rgba(0,0,0,0.4)] border border-black/20 transition-transform shrink-0"
@@ -1500,21 +1761,13 @@ export const StickyNote: React.FC<StickyNoteProps> = ({
                 </div>
                 )}
 
-                {/* Alarm Status Indicator Bar at Note Bottom */}
-                {!note.isCollapsed && note.reminderTime && (
-                    <div className="absolute bottom-1 left-2 flex items-center gap-1 text-[10px] opacity-75 font-mono">
-                        <Clock className="w-3 h-3 text-rose-800" />
-                        <span>{new Date(note.reminderTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                    </div>
-                )}
-
                 {/* Bottom Right Resize Handle */}
                 {!readOnly && !note.isCollapsed && (
                 <div
                     onMouseDown={handleResizeStart}
                     onTouchStart={handleResizeStart}
                     title="Drag to resize"
-                    className="absolute bottom-0 right-0 w-4 h-4 cursor-se-resize flex items-center justify-center text-black/40 hover:text-black/80 transition-colors z-30"
+                    className={`absolute bottom-0 right-0 w-4 h-4 cursor-se-resize flex items-center justify-center text-black/50 hover:text-black/90 transition-opacity duration-150 z-30 ${isFocused || isResizing ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
                 >
                     <svg className="w-3 h-3" viewBox="0 0 10 10">
                         <line x1="7" y1="9" x2="9" y2="7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />

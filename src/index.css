@@ -53,9 +53,23 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
   font-family: 'Inter', sans-serif;
+  user-select: text;
+  -webkit-user-select: text;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+.note-content-editable * {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.note-content-editable:empty::before {
+  content: attr(data-placeholder);
+  opacity: 0.45;
+  pointer-events: none;
+  font-style: italic;
 }
 
 .note-content-editable img {
@@ -124,7 +138,15 @@
 }
 
 .note-content-editable ul.checklist-list li.checked {
+  color: rgba(0, 0, 0, 0.52);
   text-decoration: line-through;
+  text-decoration-thickness: 1.4px;
+  text-decoration-color: rgba(0, 0, 0, 0.45);
+}
+
+.note-content-editable ul.checklist-list li.checked b,
+.note-content-editable ul.checklist-list li.checked strong {
+  font-weight: 500;
 }
 
 /* Hide legacy DOM checkboxes permanently */
@@ -151,6 +173,14 @@
 
 .note-content-editable u {
   text-decoration: underline;
+}
+
+.note-content-editable s,
+.note-content-editable strike,
+.note-content-editable del {
+  opacity: 0.6;
+  text-decoration: line-through;
+  text-decoration-thickness: 1.4px;
 }
 
 .note-content-editable a,

@@ -28,7 +28,7 @@ export const COLOR_PROFILES: Record<ColorPaletteId, ColorProfile> = {
         name: 'Magenta Rose',
         bgHex: '#FCE7F3',
         borderHex: '#E11D48',
-        headerHex: '#F43F5E',
+        headerHex: '#FB7185',
         accentHex: '#9F1239',
         textHex: '#831843',
         badgeBg: 'bg-pink-200 text-pink-900 border-pink-400',

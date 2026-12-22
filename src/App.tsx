@@ -246,9 +246,11 @@ export function App() {
 
     const matchesTitle = note.title ? note.title.toLowerCase().includes(q) : false;
     const matchesText = note.text ? note.text.toLowerCase().includes(q) : false;
-    const matchesHtml = note.richTextHtml ? note.richTextHtml.toLowerCase().includes(q) : false;
+    const matchesPlainHtml = !matchesText && !note.text && note.richTextHtml
+      ? note.richTextHtml.replace(/<[^>]+>/g, ' ').toLowerCase().includes(q)
+      : false;
 
-    return matchesColor && (matchesTitle || matchesText || matchesHtml);
+    return matchesColor && (matchesTitle || matchesText || matchesPlainHtml);
   });
 
   // Auto-center canvas on first matching search result
@@ -604,6 +606,7 @@ export function App() {
           color: n.color,
           rotation: n.rotation,
           isPinned: n.isPinned,
+          isCollapsed: n.isCollapsed,
           reminderTime: null,
           isReminderTriggered: false,
           updatedAt: now + idx,

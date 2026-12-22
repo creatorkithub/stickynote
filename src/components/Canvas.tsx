@@ -159,12 +159,20 @@ export const Canvas: React.FC<CanvasProps> = ({
             }
         };
 
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                setShowShortcuts(false);
+            }
+        };
+
         window.addEventListener('mousedown', handleOutsideClick);
         window.addEventListener('touchstart', handleOutsideClick);
+        window.addEventListener('keydown', handleKeyDown);
 
         return () => {
             window.removeEventListener('mousedown', handleOutsideClick);
             window.removeEventListener('touchstart', handleOutsideClick);
+            window.removeEventListener('keydown', handleKeyDown);
         };
     }, [showShortcuts, setShowShortcuts]);
 
@@ -255,8 +263,9 @@ export const Canvas: React.FC<CanvasProps> = ({
             // Strict containment notes (must be 100% inside selection box)
             const hitNotes = new Set<number>();
             notes.forEach((n) => {
+                const nHeight = n.isCollapsed ? 40 : n.height;
                 const nRight = n.x + n.width;
-                const nBottom = n.y + n.height;
+                const nBottom = n.y + nHeight;
                 if (n.x >= canvasLeft && nRight <= canvasRight && n.y >= canvasTop && nBottom <= canvasBottom) {
                     if (n.id !== undefined) hitNotes.add(n.id);
                 }
@@ -393,7 +402,7 @@ export const Canvas: React.FC<CanvasProps> = ({
                 onMouseLeave={() => onHelpHoverChange?.(false)}
                 onClick={() => setShowShortcuts(!showShortcuts)}
                 title="Canvas Controls & Shortcuts"
-                className={`absolute bottom-4 left-4 z-40 p-1.5 sm:p-2.5 bg-slate-900/30 sm:bg-slate-900/90 text-slate-500 sm:text-slate-300 hover:text-amber-400 hover:bg-slate-900/90 rounded-2xl border border-slate-700/30 sm:border-slate-700/80 shadow-sm sm:shadow-lg backdrop-blur-sm sm:backdrop-blur-md transition-all duration-500 ease-out cursor-pointer active:scale-95 ${isIdleHidden ? 'opacity-0 translate-y-4 pointer-events-none' : 'opacity-100 translate-y-0'}`}
+                className={`absolute bottom-4 left-4 z-40 p-1.5 sm:p-2.5 bg-slate-900/30 sm:bg-slate-900/90 text-slate-500 sm:text-slate-300 hover:text-amber-400 hover:bg-slate-900/90 rounded-2xl border border-slate-700/30 sm:border-slate-700/80 shadow-sm sm:shadow-lg backdrop-blur-sm sm:backdrop-blur-md transition-all duration-500 ease-out cursor-pointer active:scale-95 ${isIdleHidden ? 'opacity-35 hover:opacity-100 translate-y-0' : 'opacity-100 translate-y-0'}`}
             >
                 <HelpCircle className="w-4 h-4 sm:w-5 sm:h-5" />
             </button>
@@ -432,6 +441,10 @@ export const Canvas: React.FC<CanvasProps> = ({
                         <li className="flex justify-between border-b border-slate-800 pb-1">
                             <span className="text-slate-400">Duplicate / Undo:</span>
                             <span className="text-amber-300">Ctrl+D / Ctrl+Z</span>
+                        </li>
+                        <li className="flex justify-between border-b border-slate-800 pb-1">
+                            <span className="text-slate-400">Strikeout Text:</span>
+                            <span className="text-amber-300">Ctrl+Shift+X</span>
                         </li>
                     </ul>
                     {onReplayTour && !readOnly && (

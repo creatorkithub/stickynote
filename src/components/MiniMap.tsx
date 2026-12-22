@@ -55,8 +55,21 @@ export const MiniMap: React.FC<MiniMapProps> = ({
         });
     };
 
-    const viewportWpx = typeof window !== 'undefined' ? window.innerWidth : 1000;
-    const viewportHpx = typeof window !== 'undefined' ? window.innerHeight : 1000;
+    const [viewportSize, setViewportSize] = React.useState<{ w: number; h: number }>(() => ({
+        w: typeof window !== 'undefined' ? window.innerWidth : 1000,
+        h: typeof window !== 'undefined' ? window.innerHeight : 1000,
+    }));
+
+    React.useEffect(() => {
+        const handleResize = () => {
+            setViewportSize({ w: window.innerWidth, h: window.innerHeight });
+        };
+        window.addEventListener('resize', handleResize);
+        return () => window.removeEventListener('resize', handleResize);
+    }, []);
+
+    const viewportWpx = viewportSize.w;
+    const viewportHpx = viewportSize.h;
     const defaultCenterX = viewportWpx / 2;
     const defaultCenterY = viewportHpx / 2;
 
@@ -244,7 +257,7 @@ export const MiniMap: React.FC<MiniMapProps> = ({
             {/* Mobile Compact Zoom & Reset Frame Pill (fades out when idle; keeps mobile Canvas Map hidden) */}
             <div
                 data-mobile-zoom="true"
-                className={`sm:hidden absolute bottom-4 right-4 z-40 flex items-center text-slate-100 touch-manipulation transition-all duration-500 ease-out ${isIdleHidden ? 'opacity-0 translate-y-4 pointer-events-none' : 'opacity-90 translate-y-0'}`}
+                className={`sm:hidden absolute bottom-4 right-4 z-40 flex items-center text-slate-100 touch-manipulation transition-all duration-500 ease-out ${isIdleHidden ? 'opacity-35 hover:opacity-100 translate-y-0' : 'opacity-90 translate-y-0'}`}
             >
                 {renderZoomControls(true, false)}
             </div>
@@ -254,7 +267,7 @@ export const MiniMap: React.FC<MiniMapProps> = ({
                 data-ftue="minimap"
                 onMouseEnter={() => onHoverChange?.(true)}
                 onMouseLeave={() => onHoverChange?.(false)}
-                className={`absolute bottom-4 right-4 z-40 flex-col items-end gap-1.5 text-slate-100 hidden sm:flex transition-all duration-500 ease-out ${isIdleHidden ? 'opacity-0 translate-y-4 pointer-events-none' : 'opacity-100 translate-y-0'}`}
+                className={`absolute bottom-4 right-4 z-40 flex-col items-end gap-1.5 text-slate-100 hidden sm:flex transition-all duration-500 ease-out ${isIdleHidden ? 'opacity-30 hover:opacity-100 translate-y-0' : 'opacity-100 translate-y-0'}`}
             >
                 {/* Bottom Right Floating Zoom Pill Bar */}
                 {renderZoomControls(false, true)}

@@ -81,7 +81,7 @@ export const SaveStatusBadge: React.FC<SaveStatusBadgeProps> = ({
             aria-live="polite"
             title={statusConfig.title}
             onMouseDown={(e) => e.stopPropagation()}
-            className={`hidden sm:flex absolute bottom-4 left-[68px] z-40 pointer-events-auto items-center gap-2 h-[42px] px-3.5 rounded-2xl border backdrop-blur-md shadow-lg text-xs font-medium select-none transition-all duration-500 ease-out ${statusConfig.floatingClass} ${shouldHide ? 'opacity-0 translate-y-4 pointer-events-none' : 'opacity-100 translate-y-0'}`}
+            className={`hidden sm:flex absolute bottom-4 left-[68px] z-40 pointer-events-auto items-center gap-2 h-[42px] px-3.5 rounded-2xl border backdrop-blur-md shadow-lg text-xs font-medium select-none transition-all duration-500 ease-out ${statusConfig.floatingClass} ${shouldHide ? 'opacity-35 hover:opacity-100 translate-y-0' : 'opacity-100 translate-y-0'}`}
         >
             {statusConfig.icon}
             <span className="whitespace-nowrap">{statusConfig.label}</span>

@@ -62,7 +62,7 @@ export const NotificationManager: React.FC<NotificationManagerProps> = ({ isAlar
                             setActiveBanner({
                                 id: note.id!,
                                 noteTitle: titleBadge,
-                                noteText: note.text.substring(0, 80) || 'Task reminder due!',
+                                noteText: (note.text || '').substring(0, 80) || 'Task reminder due!',
                                 time: new Date(note.reminderTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
                             });
                         }
@@ -106,6 +106,10 @@ export const NotificationManager: React.FC<NotificationManagerProps> = ({ isAlar
             playNote(523.25, now, 0.3);        // C5
             playNote(659.25, now + 0.15, 0.3);   // E5
             playNote(783.99, now + 0.3, 0.5);    // G5
+
+            setTimeout(() => {
+                ctx.close().catch(() => {});
+            }, 1200);
         } catch {
             // Audio playback blocked or unavailable
         }
@@ -118,7 +122,7 @@ export const NotificationManager: React.FC<NotificationManagerProps> = ({ isAlar
                 <div
                     onClick={handleBannerClick}
                     title="Click frame to locate note on canvas"
-                    className="absolute bottom-6 right-6 z-50 bg-slate-900 text-slate-100 p-4 rounded-2xl border border-amber-500/80 hover:border-amber-400 shadow-2xl max-w-sm cursor-pointer transition-all hover:scale-105 group animate-bounce"
+                    className="fixed sm:absolute top-16 sm:top-20 right-4 z-[65] bg-slate-900 text-slate-100 p-4 rounded-2xl border border-amber-500/80 hover:border-amber-400 shadow-2xl max-w-sm w-[calc(100vw-2rem)] sm:w-auto cursor-pointer transition-all hover:scale-[1.02] group"
                 >
                     <div className="flex items-start justify-between gap-3">
                         <div className="flex flex-col gap-1">
