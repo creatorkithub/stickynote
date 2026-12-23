@@ -10,6 +10,22 @@ import { BlogFooter } from '../components/blog/BlogFooter';
 import { AuthorBio } from '../components/blog/AuthorBio';
 import { SiteFooter } from '../components/SiteFooter';
 
+function trimAtWord(text: string, maxLen: number): string {
+    const clean = text.replace(/\s+/g, ' ').trim();
+    if (clean.length <= maxLen) return clean;
+    const sliced = clean.slice(0, maxLen - 1);
+    const lastSpace = sliced.lastIndexOf(' ');
+    const cut = lastSpace > Math.floor(maxLen * 0.6) ? sliced.slice(0, lastSpace) : sliced;
+    return cut.replace(/[,:;.\-–—\s]+$/, '') + '…';
+}
+
+function buildBlogSeoTitle(rawTitle: string): string {
+    const clean = rawTitle.replace(/\s+/g, ' ').trim();
+    if (clean.length <= 39) return `${clean} | Screen Stickynote`;
+    if (clean.length <= 62) return clean;
+    return trimAtWord(clean, 62);
+}
+
 export function BlogPost() {
     const { slug } = useParams<{ slug: string }>();
     const navigate = useNavigate();
@@ -91,11 +107,11 @@ export function BlogPost() {
 
     const seoElement = useSEO({
         title: error
-            ? 'Post Not Found | Screen Stickynote Blog'
+            ? 'Post Not Found | Screen Stickynote'
             : post
-                ? `${post.title} | Screen Stickynote Blog`
-                : 'Loading... | Screen Stickynote Blog',
-        description: post?.excerpt,
+                ? buildBlogSeoTitle(post.title)
+                : 'Loading... | Screen Stickynote',
+        description: post ? trimAtWord(post.excerpt || '', 158) : undefined,
         imageUrl: post?.thumbnail,
         canonicalUrl: !error && slug ? `https://screenstickynote.com/blog/${slug}/` : undefined,
         schemaData,

@@ -2,11 +2,20 @@ import React from 'react';
 import { ArrowLeft, Mail } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { PageLayout } from '../components/PageLayout';
+import { useSEO } from '../hooks/useSEO';
 
 export const ContactPage: React.FC = () => {
+    const seoElement = useSEO({
+        title: 'Contact Us | Screen Stickynote',
+        description: 'Contact the Screen Stickynote team by email for feature requests, feedback, bug reports, or support for the web canvas and Windows desktop app.',
+        canonicalUrl: 'https://screenstickynote.com/contact/',
+        imageUrl: 'https://screenstickynote.com/og-image.jpg',
+    });
+
     return (
         <PageLayout>
-            <div className="flex-1 max-w-3xl mx-auto w-full px-6 py-16 flex flex-col items-center animate-in fade-in duration-300 text-center">
+            {seoElement}
+            <div className="flex-1 max-w-6xl mx-auto w-full px-6 py-10 md:py-12 flex flex-col items-center animate-in fade-in duration-300 text-center">
                 <Link to="/" className="mb-10 flex items-center gap-2 text-slate-400 hover:text-amber-400 font-bold text-sm transition-colors self-start bg-slate-900 px-4 py-2 rounded-full border border-slate-800">
                     <ArrowLeft className="w-4 h-4" /> Back to Home
                 </Link>

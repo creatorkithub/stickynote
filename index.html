@@ -51,7 +51,7 @@
   <meta data-rh="true" name="description"
     content="Organize ideas on Screen Stickynote, a free offline-first online sticky notes board and infinite 3D virtual canvas with rich text, tab sync, shareable links, and alarms." />
   <meta name="author" content="Screen Stickynote" />
-  <meta name="robots" content="index, follow" />
+  <meta data-rh="true" name="robots" content="index, follow" />
   <meta name="theme-color" content="#0f172a" />
   <meta name="msvalidate.01" content="26F8615D66C213AEC32392D8046BECFF" />
   <link data-rh="true" rel="canonical" href="https://screenstickynote.com/" />
@@ -206,20 +206,31 @@
     <!-- Portal target for React InteractiveStars -->
     <div id="stars-root" class="absolute inset-0 w-full h-full pointer-events-none z-0"></div>
 
-    <!-- Adsterra 728x90 Banner -->
-    <div class="w-full max-w-6xl mx-auto px-4 sm:px-6 pt-8 pb-2 flex flex-col items-center relative z-10">
+    <!-- Adsterra 728x90 Banner (skipped on /download/) -->
+    <div id="adsterra-banner-slot" class="w-full max-w-6xl mx-auto px-4 sm:px-6 pt-8 pb-2 flex flex-col items-center relative z-10">
       <span class="text-[10px] font-semibold uppercase tracking-widest text-slate-500 mb-2">Advertisement</span>
-      <div class="w-full max-w-[728px] min-h-[90px] overflow-x-auto flex justify-center items-center rounded-xl bg-slate-900/40 border border-slate-800/60">
+      <div id="adsterra-banner-container" class="w-full max-w-[728px] min-h-[90px] overflow-x-auto flex justify-center items-center rounded-xl bg-slate-900/40 border border-slate-800/60">
         <script>
-          atOptions = {
-            'key' : '524b5f75e35674281babe1e72e2f2a93',
-            'format' : 'iframe',
-            'height' : 90,
-            'width' : 728,
-            'params' : {}
-          };
+          (function () {
+            if (/^\/download(\/|$)/i.test(window.location.pathname)) {
+              var slot = document.getElementById('adsterra-banner-slot');
+              if (slot) slot.style.display = 'none';
+              return;
+            }
+            window.atOptions = {
+              'key': '524b5f75e35674281babe1e72e2f2a93',
+              'format': 'iframe',
+              'height': 90,
+              'width': 728,
+              'params': {}
+            };
+            var s = document.createElement('script');
+            s.setAttribute('data-cfasync', 'false');
+            s.src = 'https://bauval.org/22/524b5f75e35674281babe1e72e2f2a93';
+            var container = document.getElementById('adsterra-banner-container');
+            if (container) container.appendChild(s);
+          })();
         </script>
-        <script data-cfasync="false" src="https://bauval.org/22/524b5f75e35674281babe1e72e2f2a93"></script>
       </div>
     </div>
 
@@ -707,8 +718,16 @@
 
   <script type="module" src="/src/main.tsx"></script>
 
-  <!-- Adsterra Social Bar -->
-  <script data-cfasync="false" src="https://bauval.org/14/5a776a1bbc348867ca16052e191a39a5"></script>
+  <!-- Adsterra Social Bar (suppressed on /download/) -->
+  <script>
+    (function () {
+      if (/^\/download(\/|$)/i.test(window.location.pathname)) return;
+      var s = document.createElement('script');
+      s.setAttribute('data-cfasync', 'false');
+      s.src = 'https://bauval.org/14/5a776a1bbc348867ca16052e191a39a5';
+      document.body.appendChild(s);
+    })();
+  </script>
 </body>
 
 </html>

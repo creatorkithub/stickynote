@@ -1,25 +1,22 @@
-import React, { useEffect } from 'react';
+import React from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { PageLayout } from '../components/PageLayout';
+import { useSEO } from '../hooks/useSEO';
 
 export const WindowsAppPrivacyPolicyPage: React.FC = () => {
-    useEffect(() => {
-        // Add noindex, nofollow meta tag dynamically on mount
-        const meta = document.createElement('meta');
-        meta.name = 'robots';
-        meta.content = 'noindex, nofollow';
-        document.head.appendChild(meta);
-
-        return () => {
-            // Clean up upon unmount
-            document.head.removeChild(meta);
-        };
-    }, []);
+    const seoElement = useSEO({
+        title: 'Windows App Privacy Policy | Screen Stickynote',
+        description: 'Privacy Policy for Screen StickyNote on Windows 10 & 11. All notes, layouts, and reminders remain 100% offline in a local SQLite database with zero telemetry.',
+        canonicalUrl: 'https://screenstickynote.com/windows-app-privacy/',
+        imageUrl: 'https://screenstickynote.com/og-image.jpg',
+        noIndex: true,
+    });
 
     return (
         <PageLayout>
-            <div className="flex-1 max-w-3xl mx-auto w-full px-6 py-16 flex flex-col items-start animate-in fade-in duration-300">
+            {seoElement}
+            <div className="flex-1 max-w-6xl mx-auto w-full px-6 py-10 md:py-12 flex flex-col items-start animate-in fade-in duration-300">
                 <Link to="/" className="mb-8 flex items-center gap-2 text-slate-400 hover:text-amber-400 font-bold text-sm transition-colors bg-slate-900 px-4 py-2 rounded-full border border-slate-800">
                     <ArrowLeft className="w-4 h-4" /> Back to Home
                 </Link>

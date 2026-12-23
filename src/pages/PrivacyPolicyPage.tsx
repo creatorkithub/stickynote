@@ -2,11 +2,20 @@ import React from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { PageLayout } from '../components/PageLayout';
+import { useSEO } from '../hooks/useSEO';
 
 export const PrivacyPolicyPage: React.FC = () => {
+    const seoElement = useSEO({
+        title: 'Privacy Policy | Screen Stickynote',
+        description: 'Read the Screen Stickynote Web Privacy Policy. Your sticky notes stay in local browser IndexedDB storage and are never uploaded to our servers.',
+        canonicalUrl: 'https://screenstickynote.com/privacy/',
+        imageUrl: 'https://screenstickynote.com/og-image.jpg',
+    });
+
     return (
         <PageLayout>
-            <div className="flex-1 max-w-3xl mx-auto w-full px-6 py-16 flex flex-col items-start animate-in fade-in duration-300">
+            {seoElement}
+            <div className="flex-1 max-w-6xl mx-auto w-full px-6 py-10 md:py-12 flex flex-col items-start animate-in fade-in duration-300">
                 <Link to="/" className="mb-8 flex items-center gap-2 text-slate-400 hover:text-amber-400 font-bold text-sm transition-colors bg-slate-900 px-4 py-2 rounded-full border border-slate-800">
                     <ArrowLeft className="w-4 h-4" /> Back to Home
                 </Link>

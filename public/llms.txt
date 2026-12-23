@@ -13,7 +13,9 @@ There are no servers, no accounts, no sync delays, and no telemetry tracking. Yo
 - **Reminders & Alarms**: Assign strictly timed scheduled reminders to individual sticky notes which passively trigger visual alerts.
 - **JSON Export / Import**: Seamlessly backup or restore the entire database manually.
 - **PWA Ready**: Natively installable as an offline-capable standalone Progressive Web Application.
-- **Native Windows Bundle**: Available as a natively compiled desktop executable featuring system tray capability.
+- **Native Windows Desktop App (v1.2)**: Free Windows 10 & 11 desktop application featuring floating borderless sticky notes, rich text, reminders & alarms, system tray integration, optional startup launch, and 100% offline local SQLite storage.
+  - Direct Installer (.exe, ~49 MB): https://pub-8faf7ac3f9aa408e9e6bac3c218957da.r2.dev/ScreenStickyNote_Setup.exe
+  - Microsoft Store: https://apps.microsoft.com/store/detail/9PL2QLTGZD9V?cid=DevShareMCLPCB
 
 To access the web app, visit [Screen Stickynote](https://screenstickynote.com/). To learn more about our mission, visit the [About Us](https://screenstickynote.com/about/) page. To get the desktop version, visit the [Download Page](https://screenstickynote.com/download/). Review our [Windows App Privacy Policy](https://screenstickynote.com/windows-app-privacy/), general [Privacy Policy](https://screenstickynote.com/privacy/), and [Terms of Service](https://screenstickynote.com/terms/).
 
@@ -43,7 +45,7 @@ Read our insights and articles on our [Blog](https://screenstickynote.com/blog/)
 - [The Evolution of Digital Workspaces: From Folders to Spatial Canvases](https://screenstickynote.com/blog/the-evolution-of-digital-workspaces/)
 - [Unleashing Power User Workflows in Spatial Canvases](https://screenstickynote.com/blog/power-user-workflows-spatial-canvases/)
 ## Architecture
-- **Framework:** React 18, Vite, TypeScript
+- **Framework:** React 19, Vite, TypeScript
 - **Styling:** TailwindCSS 
 - **Storage:** Dexie.js / IndexedDB
 - **Icons:** Lucide-React
