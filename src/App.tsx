@@ -9,6 +9,7 @@ import { useCanvasPanZoom } from './hooks/useCanvasPanZoom';
 import { useAutoSaveSync } from './hooks/useAutoSaveSync';
 import { useHudVisibility } from './hooks/useHudVisibility';
 import { useOnboarding } from './hooks/useOnboarding';
+import { useSEO } from './hooks/useSEO';
 import { encodeSharedBoard, decodeSharedBoardFromHash, type DecodedSharedBoard } from './utils/shareBoard';
 import { Canvas } from './components/Canvas';
 import { UtilityBar } from './components/UtilityBar';
@@ -785,8 +786,17 @@ export function App() {
     return () => el.removeEventListener('wheel', handleMainWheel);
   }, [handleWheel, hud.wakeMiniMap]);
 
+  const seoElement = useSEO({
+    title: 'Online Sticky Notes & Infinite Virtual Canvas | Screen Stickynote',
+    description:
+      'Organize ideas on Screen Stickynote, a free offline-first online sticky notes board and infinite 3D virtual canvas with rich text, tab sync, shareable links, and alarms.',
+    canonicalUrl: 'https://screenstickynote.com/',
+    imageUrl: 'https://screenstickynote.com/og-image.jpg',
+  });
+
   return (
     <div className="flex flex-col w-full max-w-full overflow-x-hidden min-h-screen bg-slate-950 font-sans text-slate-100">
+      {seoElement}
       <main ref={mainRef} className="relative w-full h-[100vh] overflow-hidden">
         {/* Control Utility Bar */}
         <UtilityBar
@@ -988,7 +998,12 @@ export function App() {
         <button
           onClick={() => {
             const seoElement = document.getElementById('seo-content');
-            if (seoElement) seoElement.scrollIntoView({ behavior: 'smooth' });
+            if (seoElement && !seoElement.classList.contains('sr-only')) {
+              seoElement.style.display = 'flex';
+              seoElement.scrollIntoView({ behavior: 'smooth' });
+            } else {
+              window.location.assign('/#seo-content');
+            }
           }}
           className={`absolute bottom-0 left-1/2 -translate-x-1/2 z-[45] flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-5 py-1.5 sm:py-2 bg-slate-900/85 hover:bg-slate-800 border border-slate-600/80 text-slate-200 hover:text-white rounded-full backdrop-blur-md shadow-lg shadow-black/50 transition-all duration-500 ease-out hover:scale-105 active:scale-95 text-[10px] sm:text-xs font-bold tracking-wide cursor-pointer ${hud.isScrollInfoHidden
             ? 'opacity-0 translate-y-full pointer-events-none'

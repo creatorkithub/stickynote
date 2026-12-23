@@ -22,12 +22,16 @@ export function SEOVisibilityManager() {
 
   useEffect(() => {
     const seoElement = document.getElementById('seo-content');
-    if (seoElement) {
-      if (pathname === '/') {
-        seoElement.style.display = 'flex';
-      } else {
-        seoElement.style.display = 'none';
+    if (pathname === '/') {
+      // Subpage static HTML files replace #seo-content with an sr-only fallback.
+      // Perform a clean reload so returning home loads the full homepage landing section.
+      if (!seoElement || seoElement.classList.contains('sr-only')) {
+        window.location.replace(window.location.href);
+        return;
       }
+      seoElement.style.display = 'flex';
+    } else if (seoElement) {
+      seoElement.style.display = 'none';
     }
   }, [pathname]);
 
